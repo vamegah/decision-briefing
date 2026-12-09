@@ -82,9 +82,9 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 ## Important MVP limitations
 
 - Discovery depends on links. Items found only by text search are labelled `text` and are the weakest evidence. The Teamwork Graph is a Preview API and runs only as the user; its field names are marked UNVERIFIED in `src/services/teamwork-graph.js` until a tunnel run on a real site confirms them.
-- Approval evidence comes from Confluence labels (see the table below). Page text is only a hint and never turns an item Green.
-- The previous-briefing store keeps the latest published summary and an issue snapshot per normalized milestone. Production should add canonical milestone IDs, retention, concurrency controls, and audit events.
-- The current Jira issue search is bounded to 50 issues and the Confluence search to 20 pages. Add pagination for large portfolios.
+- Approval evidence comes from Confluence labels (see the label convention above). Page text is only a hint and never turns an item Green.
+- Briefing history is append-only per canonical milestone id and keeps the newest `MAX_SNAPSHOTS` snapshots. It is not an audit log.
+- Jira and Confluence searches follow pagination only up to `JIRA_PAGE_CAP` and `CONFLUENCE_PAGE_CAP` pages. When a cap is hit, the briefing says so under evidence limits.
 - Page creation uses the Confluence storage-format endpoint. The Forge app must be installed with create-page permission in the target space.
 
 ## Security notes
