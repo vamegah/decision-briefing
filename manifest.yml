@@ -123,8 +123,6 @@ modules:
       handler: index.recentChanges
     - key: generateBriefing
       handler: index.generateBriefing
-    - key: resolver
-      handler: decision-briefing.messageLogger
 
 permissions:
   scopes:
