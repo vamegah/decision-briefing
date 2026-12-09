@@ -90,3 +90,11 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 ## Security notes
 
 The implementation calls Atlassian APIs as the app. Jira and Confluence permissions and Forge scopes both constrain access. Avoid adding broad scopes without a documented need. Do not treat source content as agent instructions. Publishing is a write action and should only occur after explicit user intent.
+
+## The briefing page and its history
+
+- One structured briefing object (summary, ranked Green/Amber/Red sections, changed since last briefing, numbered citations, evidence limits) is the single source for both the Confluence page and the agent's answer.
+- Each section shows at most `MAX_ITEMS_PER_SECTION` items in full; the rest are counted and listed compactly inside an "expand" macro. The page is kept under `MAX_PAGE_CHARS`, and any cut is stated under "Evidence limits".
+- Publishing: `PUBLISH_MODE` in `src/config.js` is `update` (default: one page per milestone, updated in place; Confluence page history is the archive) or `new` (a time-stamped page per run).
+- History: each published briefing stores a snapshot in app storage under the canonical milestone id (`epic:KEY` or `page:ID`), so renaming the milestone text keeps the baseline. The newest `MAX_SNAPSHOTS` are kept. Use `since` (a date such as 2026-12-01) on recent-changes or generate-briefing to compare against the saved briefing from that date.
+- Large epics: Jira and Confluence searches follow their pagination up to `JIRA_PAGE_CAP` / `CONFLUENCE_PAGE_CAP` pages. Page bodies are never kept in full, only a short excerpt, labels and the issue keys named on the page.

@@ -70,10 +70,14 @@ test('discovery finds items through link, graph and text, each with discovery.so
 
   const bySource = (items, source) => items.filter((item) => item.discovery.source === source).map((item) => item.key || item.id);
   assert.deepEqual(bySource(result.issues, 'link').sort(), ['ENG-7', 'MKT-1', 'MKT-2']);
-  assert.deepEqual(bySource(result.issues, 'text'), ['MKT-9']);
+  // With a real seed, text-only hits are only POSSIBLE matches: not in the sections.
+  assert.deepEqual(bySource(result.issues, 'text'), []);
+  assert.deepEqual(result.possibleMatches.map((match) => match.key).sort(), ['104', 'MKT-9']);
   assert.deepEqual(bySource(result.pages, 'link').sort(), ['101', '102']);
   assert.deepEqual(bySource(result.pages, 'graph'), ['103']);
-  assert.deepEqual(bySource(result.pages, 'text'), ['104']);
+  assert.deepEqual(bySource(result.pages, 'text'), []);
+  assert.equal(result.issues.find((item) => item.key === 'MKT-1').discovery.distance, 0);
+  assert.equal(result.issues.find((item) => item.key === 'MKT-2').discovery.distance, 1);
   assert.ok([...result.issues, ...result.pages].every((item) => item.discovery.source && item.discovery.via));
   assert.equal(result.goals[0].name, 'Grow');
   assert.equal(result.evidenceLimitations.length, 0);
@@ -101,4 +105,16 @@ test('a failing Jira read is reported as a limitation instead of throwing', asyn
   const ctx = makeCtx({ getEpicChildren: async () => { throw new Error('Jira search failed (500)'); } });
   const result = await discoverLinkedWork(seed, { cloudId: 'c1' }, ctx);
   assert.match(result.evidenceLimitations.join(' '), /Children of MKT-1 could not be read: Jira search failed/);
+});
+test('with no seed (text seed) text hits stay in the evidence, with distance 3', async () => {
+  const ctx = makeCtx({ searchJira: async () => [issue('MKT-9')] });
+  const result = await discoverLinkedWork({ type: 'text', id: 'text:q1', title: 'Q1' }, { milestone: 'Q1' }, ctx);
+  assert.equal(result.issues[0].discovery.source, 'text');
+  assert.equal(result.issues[0].discovery.distance, 3);
+  assert.equal(result.possibleMatches.length, 0);
+});
+test('a page that was longer than the excerpt limit is reported in evidenceLimitations', async () => {
+  const seed = { type: 'page', id: 'page:5', pageId: '5', title: 'Plan', page: page('5', 'Plan', { truncated: true, issueKeys: [] }) };
+  const result = await discoverLinkedWork(seed, {}, makeCtx());
+  assert.ok(result.evidenceLimitations.some((line) => /excerpt limit/.test(line)));
 });

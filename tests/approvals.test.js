@@ -58,5 +58,5 @@ test('the briefing never puts a negated legal sentence in the green section', ()
     generatedAt: new Date('2026-12-01T00:00:00Z'),
     pages: [{ id: '1', title: 'Notes', labels: [], text: 'Legal has not approved the copy.' }]
   });
-  assert.equal(result.sections.green.length, 0);
+  assert.equal(result.sections.green.total, 0);
 });

@@ -104,14 +104,21 @@ modules:
           title: Lookback days
           type: number
           required: false
-          description: Number of days to look back. Defaults to 14.
+          description: Number of days to look back. Defaults to the time of the previous briefing, or 14 days when there is none.
+        since:
+          title: Compare since date
+          type: string
+          required: false
+          description: Optional date (for example 2026-12-01). Compare against the saved briefing from that date instead of the most recent one.
 
     - key: generate-briefing
       name: Generate decision briefing
       function: generateBriefing
       actionVerb: CREATE
       description: Generate an evidence-based Green, Amber and Red decision briefing
-        and publish it as a Confluence page. Publishing creates a new page.
+        and publish it as a Confluence page. By default it updates the existing
+        briefing page for the milestone (the page history is the archive) and creates
+        a page only the first time.
       inputs:
         milestone:
           title: Milestone
@@ -123,6 +130,11 @@ modules:
           type: string
           required: false
           description: Optional exact Jira epic key (for example MKT-1) or Confluence page id that anchors the milestone. Use it when more than one epic or page matches.
+        since:
+          title: Compare since date
+          type: string
+          required: false
+          description: Optional date (for example 2026-12-01). Compare against the saved briefing from that date instead of the most recent one.
         spaceKey:
           title: Confluence space key
           type: string
@@ -132,7 +144,7 @@ modules:
           title: Parent page ID
           type: string
           required: false
-          description: Optional parent page ID for the new briefing.
+          description: Optional parent page ID, used only when a new briefing page has to be created.
           
   function:
     - key: findLinkedWork

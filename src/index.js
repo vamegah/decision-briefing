@@ -1,12 +1,9 @@
-
 import {
   collectEvidence,
   publishBriefing
 } from './services/briefing.js';
-import { classifyIssue } from './domain/decision-engine.js';
-import { evaluateApprovals } from './domain/approvals.js';
+import { classifyIssue, buildDecisionBriefing } from './domain/decision-engine.js';
 import { resolveSeed, discoverLinkedWork } from './services/discovery.js';
-
 /**
  * Read the optional seed key (an exact epic key or Confluence page id) from the action input.
  * @param {{seedKey?: string}} payload Raw action input from Rovo.
@@ -15,7 +12,6 @@ import { resolveSeed, discoverLinkedWork } from './services/discovery.js';
 function readSeedKey(payload) {
   return String(payload?.seedKey || '').trim() || undefined;
 }
-
 /**
  * Read the site's cloud id that Forge adds to the action payload (payload.context.cloudId).
  * The Teamwork Graph needs it to build ARIs. When it is missing, discovery skips the graph and says so.
@@ -25,7 +21,30 @@ function readSeedKey(payload) {
 function readCloudId(payload) {
   return payload?.context?.cloudId || undefined;
 }
-
+/**
+ * Read the optional `since` date (for example 2026-12-01) and fail clearly if it is not a date.
+ * It selects the saved briefing to compare against: the state of the milestone at the start of that day.
+ * @param {{since?: string}} payload Raw action input from Rovo.
+ * @returns {string|undefined} The trimmed value, or undefined when none was given.
+ */
+function readSince(payload) {
+  const since = String(payload?.since || '').trim();
+  if (!since) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}/.test(since) || Number.isNaN(new Date(since).valueOf())) {
+    throw new Error(`"since" must be a date such as 2026-12-01, but got "${since.slice(0, 40)}".`);
+  }
+  return since;
+}
+/**
+ * Read the optional lookback in days, clamped to 1-90. Returns undefined when not given,
+ * which means "since the last briefing (or 14 days when there is none)".
+ * @param {{sinceDays?: number}} payload Raw action input from Rovo.
+ * @returns {number|undefined}
+ */
+function readSinceDays(payload) {
+  const days = Number(payload?.sinceDays);
+  return days ? Math.min(90, Math.max(1, days)) : undefined;
+}
 /**
  * Read the milestone from the action input and fail clearly if it is empty.
  * @param {{milestone?: string}} payload Raw action input from Rovo.
@@ -33,14 +52,11 @@ function readCloudId(payload) {
  */
 function requireMilestone(payload) {
   const milestone = String(payload?.milestone || '').trim();
-
   if (!milestone) {
     throw new Error('Provide a milestone name or phrase.');
   }
-
   return milestone;
 }
-
 /**
  * Wrap an action so start, success and failure are logged.
  * Errors are logged and re-thrown so Rovo shows the readable message.
@@ -51,31 +67,26 @@ function requireMilestone(payload) {
  */
 async function runWithDiagnostics(actionName, payload, operation) {
   const milestone = String(payload?.milestone || '').slice(0, 120);
-
   console.log(`[DecisionBriefing] ${actionName} STARTED`, {
     milestone
   });
-
   try {
     const result = await operation();
-
     console.log(`[DecisionBriefing] ${actionName} COMPLETED`);
-
     return result;
   } catch (error) {
     console.error(`[DecisionBriefing] ${actionName} FAILED`, {
       message: error?.message || String(error),
       stack: error?.stack
     });
-
     throw error;
   }
 }
-
 /**
- * Action "find-linked-work": list Jira issues and Confluence pages matching a milestone.
+ * Action "find-linked-work": list the Jira work and Confluence pages linked to a milestone,
+ * each with the way it was found (discovery.source and discovery.via).
  * @param {{milestone: string, seedKey?: string}} payload Action input from Rovo.
- * @returns {Promise<object>} Counts and items for Jira and Confluence.
+ * @returns {Promise<object>} Items with discovery, goals, possible matches and evidence limits, or {needsInput: 'seed', candidates}.
  */
 export async function findLinkedWork(payload) {
   return runWithDiagnostics(
@@ -83,32 +94,37 @@ export async function findLinkedWork(payload) {
     payload,
     async () => {
       const milestone = requireMilestone(payload);
-
-      const [issues, pages] = await Promise.all([
-        searchJira(milestone),
-        searchConfluence(milestone)
-      ]);
-
+      const resolved = await resolveSeed(milestone, readSeedKey(payload));
+      // Several epics or pages match: ask the user which one is meant instead of guessing.
+      if (resolved.needsInput) return { milestone, ...resolved };
+      const found = await discoverLinkedWork(resolved.seed, { milestone, cloudId: readCloudId(payload) });
       return {
         milestone,
+        milestoneId: found.seed.id,
+        seed: { id: found.seed.id, type: found.seed.type, title: found.seed.title, url: found.seed.url || null },
         jira: {
-          count: issues.length,
-          items: issues.slice(0, 30)
+          count: found.issues.length,
+          items: found.issues.slice(0, 30)
         },
         confluence: {
-          count: pages.length,
-          items: pages.slice(0, 20).map(({ text, ...page }) => page)
+          count: found.pages.length,
+          // Page excerpts stay inside the service; only the metadata goes back to the agent.
+          items: found.pages.slice(0, 20).map(({ text, ...page }) => page)
         },
-        note: 'Search is based on text matches. Confirm relationships and source relevance before making a decision.'
+        goals: found.goals,
+        possibleMatches: found.possibleMatches,
+        sources: found.sources,
+        evidenceLimitations: found.evidenceLimitations,
+        note: 'Items marked discovery.source "text" are weak matches. Confirm relationships before making a decision.'
       };
     }
   );
 }
-
 /**
- * Action "check-blockers": split Jira work into blockers (red) and watch items (amber) and list approval gaps.
+ * Action "check-blockers": split Jira work into blockers (red) and watch items (amber), list approval
+ * gaps, and return the same structured briefing the published page is built from.
  * @param {{milestone: string, seedKey?: string}} payload Action input from Rovo.
- * @returns {Promise<object>} Blockers, watch items, approval gaps and totals.
+ * @returns {Promise<object>} Blockers, watch items, approval gaps, totals and the briefing object.
  */
 export async function checkBlockers(payload) {
   return runWithDiagnostics(
@@ -116,28 +132,23 @@ export async function checkBlockers(payload) {
     payload,
     async () => {
       const milestone = requireMilestone(payload);
-      const evidence = await collectEvidence(milestone, 14, { seedKey: readSeedKey(payload), cloudId: readCloudId(payload) });
+      const evidence = await collectEvidence(milestone, undefined, { seedKey: readSeedKey(payload), cloudId: readCloudId(payload) });
       if (evidence.needsInput) return evidence;
-      const { issues, pages } = evidence;
-
+      const { issues, approvals } = evidence;
       const classified = issues.map((issue) => ({
         ...issue,
         decisionStatus: classifyIssue(issue)
       }));
-
       const blockers = classified.filter(
         (issue) => issue.decisionStatus === 'RED'
       );
-
       const watch = classified.filter(
         (issue) => issue.decisionStatus === 'AMBER'
       );
-
       // Approval gaps: every expected team (Legal, Finance) whose approval is not confirmed by a label.
-      const approvalGaps = evaluateApprovals(pages).filter(
+      const approvalGaps = approvals.filter(
         (approval) => approval.status !== 'GREEN'
       );
-
       return {
         milestone,
         blockers,
@@ -149,15 +160,16 @@ export async function checkBlockers(payload) {
           watch: watch.length,
           approvalGaps: approvalGaps.length
         },
+        // The agent presents this object as the briefing. It is not published by this action.
+        briefing: buildDecisionBriefing({ ...evidence, generatedAt: new Date() }),
         warning: 'A missing approval record is an evidence gap, not proof of rejection or approval.'
       };
     }
   );
 }
-
 /**
  * Action "recent-changes": report what changed in the lookback window and since the last saved briefing.
- * @param {{milestone: string, sinceDays?: number, seedKey?: string}} payload Action input; sinceDays is clamped to 1-90 and defaults to 14.
+ * @param {{milestone: string, sinceDays?: number, since?: string, seedKey?: string}} payload Action input; sinceDays is clamped to 1-90; `since` is a date to compare against.
  * @returns {Promise<object>} The previous briefing summary and the list of changes.
  */
 export async function recentChanges(payload) {
@@ -166,33 +178,28 @@ export async function recentChanges(payload) {
     payload,
     async () => {
       const milestone = requireMilestone(payload);
-
-      const sinceDays = Math.min(
-        90,
-        Math.max(1, Number(payload?.sinceDays) || 14)
-      );
-
-      const found =
-        await collectEvidence(milestone, sinceDays, { seedKey: readSeedKey(payload), cloudId: readCloudId(payload) });
+      const sinceDays = readSinceDays(payload);
+      const since = readSince(payload);
+      const found = await collectEvidence(milestone, sinceDays, { seedKey: readSeedKey(payload), cloudId: readCloudId(payload), since });
       if (found.needsInput) return found;
       const { changes, previousBriefing } = found;
-
       return {
         milestone,
-        sinceDays,
+        sinceDays: sinceDays || null,
+        since: since || null,
         previousBriefing,
         changes,
-        count: changes.length
+        count: changes.length,
+        evidenceLimitations: found.evidenceLimitations
       };
     }
   );
 }
-
 /**
  * Action "generate-briefing": build the Green/Amber/Red briefing and publish it as a Confluence page.
  * Returns needsInput instead of guessing when no space key is given, so no page is created by accident.
- * @param {{milestone: string, spaceKey?: string, parentPageId?: string, sinceDays?: number, seedKey?: string}} payload Action input from Rovo.
- * @returns {Promise<object>} The published briefing, or a needsInput response.
+ * @param {{milestone: string, spaceKey?: string, parentPageId?: string, sinceDays?: number, since?: string, seedKey?: string}} payload Action input from Rovo.
+ * @returns {Promise<object>} {published, pageUrl, ..., briefing}, or a needsInput response.
  */
 export async function generateBriefing(payload) {
   return runWithDiagnostics(
@@ -201,7 +208,6 @@ export async function generateBriefing(payload) {
     async () => {
       const milestone = requireMilestone(payload);
       const spaceKey = String(payload?.spaceKey || '').trim();
-
       if (!spaceKey) {
         return {
           milestone,
@@ -210,23 +216,16 @@ export async function generateBriefing(payload) {
           message: 'Provide a Confluence space key before publishing. No page has been created.'
         };
       }
-
-      const briefing = await publishBriefing({
+      // Several seeds matching returns needsInput 'seed' (nothing published); the agent must ask which one is meant.
+      return publishBriefing({
         milestone,
         spaceKey,
         parentPageId: payload?.parentPageId,
-        sinceDays: payload?.sinceDays,
+        sinceDays: readSinceDays(payload),
+        since: readSince(payload),
         seedKey: readSeedKey(payload),
         cloudId: readCloudId(payload)
       });
-
-      // Several seeds matched: nothing was published, the agent must ask which one is meant.
-      if (briefing.needsInput) return briefing;
-
-      return {
-        published: true,
-        ...briefing
-      };
     }
   );
 }

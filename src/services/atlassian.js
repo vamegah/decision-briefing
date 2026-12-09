@@ -1,7 +1,15 @@
 import api, { route } from '@forge/api';
-
+import {
+  JIRA_PAGE_SIZE,
+  JIRA_PAGE_CAP,
+  CONFLUENCE_PAGE_SIZE,
+  CONFLUENCE_PAGE_CAP,
+  EXCERPT_CHARS,
+  PAGE_KEY_CAP,
+  CHANGELOG_ENTRY_CAP,
+  PAGE_UPDATE_RETRIES
+} from '../config.js';
 const JIRA_FIELDS = ['summary', 'status', 'priority', 'assignee', 'duedate', 'labels', 'issuetype', 'parent', 'issuelinks', 'updated', 'created'];
-
 /**
  * Escape backslashes and double quotes so user text is safe inside a JQL string.
  * @param {string} value Raw text.
@@ -10,7 +18,6 @@ const JIRA_FIELDS = ['summary', 'status', 'priority', 'assignee', 'duedate', 'la
 function escapeJql(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
-
 /**
  * Escape backslashes and double quotes so user text is safe inside a CQL string.
  * @param {string} value Raw text.
@@ -19,41 +26,67 @@ function escapeJql(value) {
 function escapeCql(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
-
 /**
  * Read a fetch response as JSON and throw a readable error when the call failed.
+ * The thrown error carries the HTTP status in `error.status` so callers can react to 404 or 409.
  * @param {Response} response Response from requestJira or requestConfluence.
  * @param {string} label Short name of the call, used in the error message.
  * @returns {Promise<object>} Parsed JSON body ({} when empty).
  */
 async function readJson(response, label) {
   const body = await response.text();
-  if (!response.ok) throw new Error(`${label} failed (${response.status}): ${body.slice(0, 500)}`);
+  if (!response.ok) {
+    const error = new Error(`${label} failed (${response.status}): ${body.slice(0, 500)}`);
+    error.status = response.status;
+    throw error;
+  }
   return body ? JSON.parse(body) : {};
 }
-
 /**
- * Run one JQL search against Jira and return the raw issues.
+ * Run a JQL search and follow Jira's `nextPageToken` until every issue is read.
+ *
+ * Jira's enhanced search (GET /rest/api/3/search/jql) returns one page of issues plus a
+ * `nextPageToken` while more pages exist (and `isLast: true` on the final page).
+ * We follow it up to JIRA_PAGE_CAP pages. If the cap (or `maxIssues`) stops us while more issues
+ * exist, that is reported through `report` so the briefing can say the list is incomplete.
+ *
  * @param {string} jql The JQL query.
- * @param {number} [maxResults=50] Maximum issues to return.
- * @returns {Promise<object[]>} Raw Jira issues.
+ * @param {{maxIssues?: number, report?: function(string): void, label?: string}} [options]
+ *   `maxIssues` stops early (used for small lookups); `report` receives truncation messages;
+ *   `label` names the search in those messages.
+ * @returns {Promise<object[]>} Raw Jira issues from all pages.
  */
-async function runJiraSearch(jql, maxResults = 50) {
-  const path = `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&maxResults=${maxResults}&fields=${encodeURIComponent(JIRA_FIELDS.join(','))}`;
-  const response = await api.asApp().requestJira(path, { headers: { Accept: 'application/json' } });
-  const data = await readJson(response, 'Jira search');
-  return data.issues || [];
+async function runJiraSearch(jql, { maxIssues = Infinity, report, label = 'Jira search' } = {}) {
+  const issues = [];
+  let nextPageToken = null;
+  let pages = 0;
+  do {
+    const pageSize = Math.min(JIRA_PAGE_SIZE, maxIssues - issues.length);
+    let path = `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&maxResults=${pageSize}&fields=${encodeURIComponent(JIRA_FIELDS.join(','))}`;
+    if (nextPageToken) path += `&nextPageToken=${encodeURIComponent(nextPageToken)}`;
+    const response = await api.asApp().requestJira(path, { headers: { Accept: 'application/json' } });
+    const data = await readJson(response, label);
+    issues.push(...(data.issues || []));
+    pages += 1;
+    nextPageToken = data.isLast === true ? null : data.nextPageToken || null;
+  } while (nextPageToken && pages < JIRA_PAGE_CAP && issues.length < maxIssues);
+  // A token left over means Jira has more issues than we were willing to read.
+  if (nextPageToken && report) {
+    report(`${label}: stopped after ${issues.length} issues because of the page limit; more issues exist and are not included.`);
+  }
+  return issues;
 }
-
 /**
  * Find Jira issues whose text matches the milestone and add the children of any matching epics.
+ * This is the weakest discovery path ("text"), so it is capped at two pages.
  * @param {string} milestone Milestone name or phrase.
- * @param {number} [maxResults=50] Maximum issues per search.
+ * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
  * @returns {Promise<object[]>} Normalized, de-duplicated issues.
  */
-export async function searchJira(milestone, maxResults = 50) {
+export async function searchJira(milestone, { report } = {}) {
   const phrase = escapeJql(milestone);
-  const initial = await runJiraSearch(`text ~ "${phrase}" ORDER BY updated DESC`, maxResults);
+  const cap = JIRA_PAGE_SIZE * 2;
+  const initial = await runJiraSearch(`text ~ "${phrase}" ORDER BY updated DESC`, { maxIssues: cap, report, label: 'Jira text search' });
   const epicKeys = initial
     .filter((issue) => /epic/i.test(issue.fields?.issuetype?.name || ''))
     .map((issue) => issue.key)
@@ -61,7 +94,7 @@ export async function searchJira(milestone, maxResults = 50) {
   let children = [];
   if (epicKeys.length) {
     const parentJql = `parent in (${epicKeys.join(',')}) ORDER BY updated DESC`;
-    children = await runJiraSearch(parentJql, maxResults).catch((error) => {
+    children = await runJiraSearch(parentJql, { maxIssues: cap, report, label: 'Jira epic children (text match)' }).catch((error) => {
       console.warn(`Could not expand epic children: ${error.message}`);
       return [];
     });
@@ -69,7 +102,6 @@ export async function searchJira(milestone, maxResults = 50) {
   const unique = new Map([...initial, ...children].map((issue) => [issue.key, issue]));
   return [...unique.values()].map(normalizeIssue);
 }
-
 /**
  * List the issues that block this one, and say whether each blocker is finished.
  * A Jira issue link has a direction. For the standard "Blocks" link type the
@@ -88,7 +120,6 @@ function extractBlockers(links) {
       resolved: link.inwardIssue.fields?.status?.statusCategory?.key === 'done'
     }));
 }
-
 /**
  * Turn a raw Jira issue into the flat shape the rest of the app uses.
  * @param {object} issue Raw Jira issue.
@@ -121,42 +152,96 @@ function normalizeIssue(issue) {
     url: baseUrl ? `${baseUrl}/browse/${issue.key}` : null
   };
 }
-
-/**
- * Find current Confluence pages whose text matches the milestone, including body text and labels.
- * @param {string} milestone Milestone name or phrase.
- * @param {number} [limit=20] Maximum pages to return.
- * @returns {Promise<object[]>} Normalized pages (labels, version, editor and body text).
- */
-export async function searchConfluence(milestone, limit = 20) {
-  const phrase = escapeCql(milestone);
-  const cql = `type = page AND status = current AND text ~ "${phrase}" ORDER BY lastmodified DESC`;
-  const path = `/wiki/rest/api/content/search?cql=${encodeURIComponent(cql)}&limit=${limit}&expand=${encodeURIComponent('body.storage,version,space,metadata.labels')}`;
-  const response = await api.asApp().requestConfluence(path, { headers: { Accept: 'application/json' } });
-  const data = await readJson(response, 'Confluence search');
-  return (data.results || []).map(normalizePage);
-}
-
 /** The Confluence fields every page read asks for (body, version, space and labels). */
 const PAGE_EXPAND = 'body.storage,version,space,metadata.labels';
-
+/**
+ * Run a Confluence CQL search and follow the pagination.
+ *
+ * Confluence's content search returns `results` plus `_links.next` while more pages exist.
+ * We move forward with the `start` offset and stop at CONFLUENCE_PAGE_CAP pages. If the cap
+ * stops us while a next link exists, that is reported through `report`.
+ *
+ * @param {string} cql The CQL query.
+ * @param {{maxPages?: number, report?: function(string): void, label?: string}} [options]
+ * @returns {Promise<object[]>} Normalized pages (bounded excerpt only, never the full body).
+ */
+async function runConfluenceSearch(cql, { maxPages = CONFLUENCE_PAGE_CAP, report, label = 'Confluence search' } = {}) {
+  const pages = [];
+  let start = 0;
+  let fetchedPages = 0;
+  let hasNext = false;
+  do {
+    const path = `/wiki/rest/api/content/search?cql=${encodeURIComponent(cql)}&limit=${CONFLUENCE_PAGE_SIZE}&start=${start}&expand=${encodeURIComponent(PAGE_EXPAND)}`;
+    const response = await api.asApp().requestConfluence(path, { headers: { Accept: 'application/json' } });
+    const data = await readJson(response, label);
+    const results = data.results || [];
+    pages.push(...results.map(normalizePage));
+    fetchedPages += 1;
+    start += results.length;
+    hasNext = Boolean(data._links?.next) && results.length > 0;
+  } while (hasNext && fetchedPages < maxPages);
+  if (hasNext && report) {
+    report(`${label}: stopped after ${pages.length} pages because of the page limit; more pages exist and are not included.`);
+  }
+  return pages;
+}
+/**
+ * Find current Confluence pages whose text matches the milestone (weak "text" evidence), with labels.
+ * @param {string} milestone Milestone name or phrase.
+ * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
+ * @returns {Promise<object[]>} Normalized pages (labels, version, editor and a bounded excerpt).
+ */
+export async function searchConfluence(milestone, { report } = {}) {
+  const cql = `type = page AND status = current AND text ~ "${escapeCql(milestone)}" ORDER BY lastmodified DESC`;
+  return runConfluenceSearch(cql, { maxPages: 2, report, label: 'Confluence text search' });
+}
+/**
+ * Collect every Jira issue key (such as MKT-12) written in a block of text.
+ * @param {string} text Plain text.
+ * @returns {string[]} Unique upper-case keys, at most PAGE_KEY_CAP.
+ */
+function findIssueKeys(text) {
+  const keys = new Set((String(text).match(/\b[A-Z][A-Z0-9_]+-\d+\b/g) || []));
+  return [...keys].slice(0, PAGE_KEY_CAP);
+}
+/**
+ * Shrink a page's plain text to a short excerpt, so we never hold or send a whole page body.
+ * Sentences about approvals (legal, finance, approved, rejected, pending...) come first because
+ * they are the evidence we need. If none exist, the start of the page is used.
+ * @param {string} text Plain text of the whole page.
+ * @returns {string} At most EXCERPT_CHARS characters.
+ */
+function buildExcerpt(text) {
+  if (text.length <= EXCERPT_CHARS) return text;
+  const relevant = /\b(legal|privacy|compliance|regulatory|counsel|finance|budget|funding|approv\w*|reject\w*|declin\w*|pending|sign-?off|blocked)\b/i;
+  const sentences = text.split(/(?<=[.!?])\s+/).filter((sentence) => relevant.test(sentence));
+  const picked = sentences.length ? sentences.join(' ') : text;
+  return picked.slice(0, EXCERPT_CHARS);
+}
 /**
  * Turn a raw Confluence page into the flat shape the rest of the app uses.
  * Labels are read from `metadata.labels`. The version number, last editor and
  * edit time are kept as "observed" evidence for approvals, because Confluence
  * does not say who added a label.
+ *
+ * The full body is NOT kept. We keep `text` (a bounded excerpt, see buildExcerpt), the issue keys
+ * named on the page, the original length (`bodyChars`) and `truncated` (true when text was shortened).
  * @param {object} page Raw Confluence content object.
  * @returns {object} Normalized page.
  */
 export function normalizePage(page) {
   const labels = page.metadata?.labels?.results?.map((label) => label.name) || [];
-  const text = stripHtml(page.body?.storage?.value || '');
+  const fullText = stripHtml(page.body?.storage?.value || '');
+  const text = buildExcerpt(fullText);
   return {
     id: page.id,
     title: page.title,
     spaceKey: page.space?.key,
     labels,
-    text: text.slice(0, 12000),
+    text,
+    issueKeys: findIssueKeys(fullText),
+    bodyChars: fullText.length,
+    truncated: fullText.length > text.length,
     version: page.version?.number ?? null,
     lastEditor: page.version?.by?.displayName || null,
     changedAt: page.version?.when || null,
@@ -164,9 +249,8 @@ export function normalizePage(page) {
     url: page._links?.webui ? `${page._links.base || ''}${page._links.webui}` : null
   };
 }
-
 /**
- * Read one Confluence page by id, with labels, version and body text.
+ * Read one Confluence page by id, with labels, version and a bounded excerpt.
  * @param {string} pageId Numeric page id.
  * @returns {Promise<object|null>} Normalized page, or null when it is not found or not visible.
  */
@@ -179,7 +263,6 @@ export async function getPage(pageId) {
   if (response.status === 404 || response.status === 403) return null;
   return normalizePage(await readJson(response, `Confluence page ${pageId}`));
 }
-
 /**
  * Find current Confluence pages whose TITLE matches a phrase (used to pick a seed page).
  * @param {string} phrase Title text.
@@ -188,30 +271,25 @@ export async function getPage(pageId) {
  */
 export async function findPagesByTitle(phrase, limit = 5) {
   const cql = `type = page AND status = current AND title ~ "${escapeCql(phrase)}" ORDER BY lastmodified DESC`;
-  const path = `/wiki/rest/api/content/search?cql=${encodeURIComponent(cql)}&limit=${limit}&expand=${encodeURIComponent(PAGE_EXPAND)}`;
-  const response = await api.asApp().requestConfluence(path, { headers: { Accept: 'application/json' } });
-  return ((await readJson(response, 'Confluence title search')).results || []).map(normalizePage);
+  const pages = await runConfluenceSearch(cql, { maxPages: 1, label: 'Confluence title search' });
+  return pages.slice(0, limit);
 }
-
 /**
  * Find current Confluence pages whose text mentions any of the given Jira keys.
  * @param {string[]} keys Issue keys such as "MKT-1". Anything that is not a valid key is ignored.
- * @param {number} [limit=10] Maximum pages.
+ * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
  * @returns {Promise<{page: object, key: string}[]>} Each page with the first key it mentions.
  */
-export async function findPagesMentioningKeys(keys, limit = 10) {
+export async function findPagesMentioningKeys(keys, { report } = {}) {
   const valid = keys.filter((key) => /^[A-Z][A-Z0-9_]*-\d+$/i.test(key));
   if (!valid.length) return [];
   const cql = `type = page AND status = current AND (${valid.map((key) => `text ~ "${key}"`).join(' OR ')}) ORDER BY lastmodified DESC`;
-  const path = `/wiki/rest/api/content/search?cql=${encodeURIComponent(cql)}&limit=${limit}&expand=${encodeURIComponent(PAGE_EXPAND)}`;
-  const response = await api.asApp().requestConfluence(path, { headers: { Accept: 'application/json' } });
-  const pages = ((await readJson(response, 'Confluence mention search')).results || []).map(normalizePage);
-  return pages.map((page) => ({
-    page,
-    key: valid.find((key) => page.text.toUpperCase().includes(key.toUpperCase())) || valid[0]
-  }));
+  const pages = await runConfluenceSearch(cql, { maxPages: 2, report, label: 'Confluence mention search' });
+  return pages.map((page) => {
+    const named = new Set(page.issueKeys.map((key) => key.toUpperCase()));
+    return { page, key: valid.find((key) => named.has(key.toUpperCase())) || valid[0] };
+  });
 }
-
 /**
  * Read one Jira issue by key. Returns null when it does not exist or the app cannot see it.
  * @param {string} key Issue key.
@@ -226,7 +304,6 @@ export async function getIssue(key) {
   if (response.status === 404 || response.status === 403) return null;
   return normalizeIssue(await readJson(response, `Jira issue ${key}`));
 }
-
 /**
  * Find Jira epics whose summary contains the phrase (used to pick a seed epic).
  * @param {string} phrase Epic summary text.
@@ -234,34 +311,32 @@ export async function getIssue(key) {
  * @returns {Promise<object[]>} Normalized issues.
  */
 export async function findEpics(phrase, maxResults = 5) {
-  const raw = await runJiraSearch(`issuetype = Epic AND summary ~ "${escapeJql(phrase)}" ORDER BY updated DESC`, maxResults);
+  const raw = await runJiraSearch(`issuetype = Epic AND summary ~ "${escapeJql(phrase)}" ORDER BY updated DESC`, { maxIssues: maxResults, label: 'Jira epic search' });
   return raw.map(normalizeIssue);
 }
-
 /**
- * Read the child issues of an epic (issues whose `parent` is the epic).
+ * Read ALL child issues of an epic (issues whose `parent` is the epic), page by page.
  * @param {string} epicKey Epic key.
- * @param {number} [maxResults=50] Maximum children (pagination arrives in a later step).
+ * @param {{report?: function(string): void}} [options] `report` receives a message when the page limit cuts the list short.
  * @returns {Promise<object[]>} Normalized issues.
  */
-export async function getEpicChildren(epicKey, maxResults = 50) {
+export async function getEpicChildren(epicKey, { report } = {}) {
   if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(String(epicKey))) return [];
-  const raw = await runJiraSearch(`parent = ${epicKey} ORDER BY updated DESC`, maxResults);
+  const raw = await runJiraSearch(`parent = ${epicKey} ORDER BY updated DESC`, { report, label: `Children of ${epicKey}` });
   return raw.map(normalizeIssue);
 }
-
 /**
- * Read several issues by key in one search.
+ * Read several issues by key (paged, so any number of keys works).
  * @param {string[]} keys Issue keys. Invalid keys are ignored.
+ * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
  * @returns {Promise<object[]>} Normalized issues.
  */
-export async function getIssuesByKeys(keys) {
+export async function getIssuesByKeys(keys, { report } = {}) {
   const valid = [...new Set(keys.filter((key) => /^[A-Z][A-Z0-9_]*-\d+$/i.test(key)))];
   if (!valid.length) return [];
-  const raw = await runJiraSearch(`key in (${valid.join(',')}) ORDER BY updated DESC`, valid.length);
+  const raw = await runJiraSearch(`key in (${valid.join(',')}) ORDER BY updated DESC`, { report, label: 'Linked issues' });
   return raw.map(normalizeIssue);
 }
-
 /**
  * Read the remote links of a Jira issue. A Confluence page pasted into an issue
  * as a smart link or "Web link" is stored here.
@@ -277,7 +352,6 @@ export async function getRemoteLinks(key) {
     .map((link) => ({ url: link.object?.url || '', title: link.object?.title || '' }))
     .filter((link) => link.url);
 }
-
 /**
  * Remove tags and common entities from Confluence storage HTML to get plain text.
  * @param {string} html Storage-format HTML.
@@ -286,24 +360,27 @@ export async function getRemoteLinks(key) {
 function stripHtml(html) {
   return String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 }
-
 /**
- * Fetch the last five changelog entries of a Jira issue.
+ * Fetch the most recent changelog entries of a Jira issue, as structured data.
+ * Each entry says who changed what, from which value to which value, and when, so the briefing
+ * can write a plain sentence such as "Moved from In Review to Blocked on 3 Dec by Dana".
  * @param {string} key Issue key, for example "PROJ-12".
- * @returns {Promise<object[]>} Change entries with author, time and summary.
+ * @param {{since?: Date}} [options] When given, only entries created at or after this moment are kept.
+ * @returns {Promise<{key: string, at: string, author: string, items: {field: string, from: string|null, to: string|null}[]}[]>}
+ *   At most CHANGELOG_ENTRY_CAP entries, oldest first.
  */
-export async function getIssueChangelog(key) {
+export async function getIssueChangelog(key, { since } = {}) {
   const response = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?expand=changelog&fields=summary,status,updated`, { headers: { Accept: 'application/json' } });
   const data = await readJson(response, `Jira issue ${key}`);
-  const histories = data.changelog?.histories || [];
-  return histories.slice(-5).map((history) => ({
+  const histories = (data.changelog?.histories || []).filter((history) => !since || new Date(history.created) >= since);
+  histories.sort((a, b) => String(a.created).localeCompare(String(b.created)));
+  return histories.slice(-CHANGELOG_ENTRY_CAP).map((history) => ({
     key,
     at: history.created,
     author: history.author?.displayName || 'Unknown',
-    changeSummary: (history.items || []).map((item) => `${item.field}: ${item.fromString || 'empty'} â†’ ${item.toString || 'empty'}`).join('; ') || 'Issue updated'
+    items: (history.items || []).map((item) => ({ field: item.field, from: item.fromString || null, to: item.toString || null }))
   }));
 }
-
 /**
  * Create a Confluence page in storage format.
  * @param {{spaceKey: string, title: string, html: string, parentPageId?: string}} args Page details.
@@ -323,4 +400,40 @@ export async function createConfluencePage({ spaceKey, title, html, parentPageId
     body: JSON.stringify(body)
   });
   return readJson(response, 'Confluence page creation');
+}
+/**
+ * Update an existing Confluence page in place (same page id, new version).
+ *
+ * Confluence requires the new body to carry `version.number` = current version + 1
+ * (PUT /wiki/rest/api/content/{id}). If someone edits the page between our read and our write,
+ * Confluence answers HTTP 409 (conflict). We then read the version again and retry
+ * PAGE_UPDATE_RETRIES time(s).
+ *
+ * @param {{pageId: string, title: string, html: string}} args Page id, title and new storage-format body.
+ * @returns {Promise<object>} The updated page as returned by Confluence.
+ * @throws {Error} With `error.status === 404` when the page no longer exists (the caller can recreate it).
+ */
+export async function updateConfluencePage({ pageId, title, html }) {
+  const id = String(pageId);
+  for (let attempt = 0; ; attempt += 1) {
+    // 1. Read the current version number.
+    const current = await readJson(
+      await api.asApp().requestConfluence(route`/wiki/rest/api/content/${id}?expand=version`, { headers: { Accept: 'application/json' } }),
+      `Confluence page ${id}`
+    );
+    // 2. Write the new body with version + 1.
+    const response = await api.asApp().requestConfluence(route`/wiki/rest/api/content/${id}`, {
+      method: 'PUT',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id,
+        type: 'page',
+        title,
+        version: { number: (current.version?.number || 0) + 1 },
+        body: { storage: { value: html, representation: 'storage' } }
+      })
+    });
+    if (response.status === 409 && attempt < PAGE_UPDATE_RETRIES) continue;
+    return readJson(response, 'Confluence page update');
+  }
 }
