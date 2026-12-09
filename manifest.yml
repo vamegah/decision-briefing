@@ -59,6 +59,11 @@ modules:
           type: string
           required: true
           description: The launch, campaign, release, or business milestone to investigate.
+        seedKey:
+          title: Seed key
+          type: string
+          required: false
+          description: Optional exact Jira epic key (for example MKT-1) or Confluence page id that anchors the milestone. Use it when more than one epic or page matches.
 
     - key: check-blockers
       name: Check blockers
@@ -72,6 +77,11 @@ modules:
           type: string
           required: true
           description: The milestone or project phrase to investigate.
+        seedKey:
+          title: Seed key
+          type: string
+          required: false
+          description: Optional exact Jira epic key (for example MKT-1) or Confluence page id that anchors the milestone. Use it when more than one epic or page matches.
 
     - key: recent-changes
       name: Recent changes
@@ -85,6 +95,11 @@ modules:
           type: string
           required: true
           description: The milestone or project phrase to investigate.
+        seedKey:
+          title: Seed key
+          type: string
+          required: false
+          description: Optional exact Jira epic key (for example MKT-1) or Confluence page id that anchors the milestone. Use it when more than one epic or page matches.
         sinceDays:
           title: Lookback days
           type: number
@@ -103,6 +118,11 @@ modules:
           type: string
           required: true
           description: The launch, campaign, release, or business milestone.
+        seedKey:
+          title: Seed key
+          type: string
+          required: false
+          description: Optional exact Jira epic key (for example MKT-1) or Confluence page id that anchors the milestone. Use it when more than one epic or page matches.
         spaceKey:
           title: Confluence space key
           type: string
@@ -132,6 +152,10 @@ permissions:
     - search:confluence
     - write:confluence-content
     - storage:app
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:project:jira
+    - read:graph:goal:atlassian
 
 resources:
   - key: agent-prompts

@@ -69,3 +69,21 @@ export const PUBLISH_MODE = 'update';
  * makes our requests easy to find in logs.
  */
 export const TWG_OPERATION_PREFIX = 'briefing';
+
+/** How many times a Teamwork Graph call is tried when it is rate limited or fails with a 5xx error. */
+export const TWG_MAX_ATTEMPTS = 3;
+
+/** First retry delay in milliseconds. It doubles on every further attempt (backoff). */
+export const TWG_RETRY_BASE_MS = 500;
+
+/** Teamwork Graph page size. The API rejects values above 25. */
+export const TWG_PAGE_SIZE = 25;
+
+/** Maximum Teamwork Graph pages followed for one query, so one call cannot use up the action's time budget. */
+export const TWG_MAX_PAGES = 4;
+
+/** Maximum issues (the seed plus its children) whose Jira remote links are read during discovery. */
+export const REMOTE_LINK_ISSUE_CAP = 25;
+
+/** Maximum issue keys searched for in Confluence page text during discovery. */
+export const MENTION_KEY_CAP = 10;

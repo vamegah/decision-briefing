@@ -53,10 +53,36 @@ forge install --upgrade all --environment development --product Jira --site $sit
 5. Test with: `Brief me on the Q1 campaign launch.`
 6. To publish, explicitly ask it to create the briefing and provide a Confluence space key.
 
+## How linked work is discovered
+Each milestone resolves to one seed: a Jira epic (`epic:KEY`), a Confluence page (`page:ID`) or, when nothing matches, a text seed. If two or more epics (or pages) match, the tools return `needsInput: "seed"` with candidates. Pass the chosen key or page id as the optional `seedKey` input.
+
+Every item carries `discovery: { source, via }`:
+
+| source | Path | via example |
+| --- | --- | --- |
+| `link` | Epic children (`parent`), issue links one hop, Jira remote links (smart links) to Confluence pages, Confluence pages that name an issue key | `Child of epic MKT-1` |
+| `graph` | Teamwork Graph: pages linked from a page, goals linked to the epic, and an optional persisted query when `TWG_LINKED_PAGES_QUERY_KEY` is set | `Teamwork Graph: page linked from "Launch plan"` |
+| `text` | Plain text search, kept as a labelled fallback | `Text match for "Q1 launch"` |
+
+Teamwork Graph needs the graph scopes and an organization admin to install the app. If it fails or returns nothing, the briefing lists this under evidence limitations and the other paths still run.
+
+## Approval label convention
+Add these labels to a Confluence page that records the decision. Labels are authoritative. If a team has several labels, rejected beats approved beats pending.
+
+| Team | Approved | Rejected | Pending |
+| --- | --- | --- | --- |
+| Legal | `legal-approved` | `legal-rejected` | `legal-pending` |
+| Finance | `finance-approved` | `finance-rejected` | `finance-pending` |
+
+- Only an `-approved` label makes an item Green. `-rejected` is Red. `-pending` is Amber.
+- A sentence such as "Legal has not approved the copy" is a hint. It is shown Amber with the quoted sentence.
+- If a team has no label and no text, the briefing shows Amber "No approval record for Legal" (or Finance). Missing evidence is never read as approval.
+- Confluence does not report who added a label, so the briefing records what it observed: the label, the page version, the last editor and the time.
+- The conventions live in `src/config.js` (`APPROVAL_LABELS`).
 ## Important MVP limitations
 
-- The initial discovery implementation searches text matches in Jira and Confluence and expands matching Jira epics to their child issues. It does not yet traverse all Teamwork Graph relationships or every smart-link edge.
-- Legal/Finance signals are heuristic text/label matches. They are not an authoritative approval workflow integration. A formal approval record should be modeled as a structured Jira field or Confluence label and configured for the customer's process.
+- Discovery depends on links. Items found only by text search are labelled `text` and are the weakest evidence. The Teamwork Graph is a Preview API and runs only as the user; its field names are marked UNVERIFIED in `src/services/teamwork-graph.js` until a tunnel run on a real site confirms them.
+- Approval evidence comes from Confluence labels (see the table below). Page text is only a hint and never turns an item Green.
 - The previous-briefing store keeps the latest published summary and an issue snapshot per normalized milestone. Production should add canonical milestone IDs, retention, concurrency controls, and audit events.
 - The current Jira issue search is bounded to 50 issues and the Confluence search to 20 pages. Add pagination for large portfolios.
 - Page creation uses the Confluence storage-format endpoint. The Forge app must be installed with create-page permission in the target space.
