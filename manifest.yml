@@ -166,7 +166,6 @@ permissions:
     - storage:app
     - read:graph:issue:jira
     - read:graph:page:confluence
-    - read:graph:project:jira
     - read:graph:goal:atlassian
 
 resources:

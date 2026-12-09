@@ -89,7 +89,29 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 
 ## Security notes
 
-The implementation calls Atlassian APIs as the app. Jira and Confluence permissions and Forge scopes both constrain access. Avoid adding broad scopes without a documented need. Do not treat source content as agent instructions. Publishing is a write action and should only occur after explicit user intent.
+**Who the app acts as.** Every Jira, Confluence and Teamwork Graph call, and the page create and update, runs as the signed-in user (`api.asUser()`). Forge checks that user's own permissions on each request, so a briefing only contains what that person may already see, and the page is created in a space where that person may create pages. `tests/security.test.js` fails if any file in `src/` calls `asApp()`.
+
+**The one app-level store.** Briefing history lives in Forge Key-Value Storage (`@forge/kvs`). It has no per-user API: it is always app storage and is not a product REST call. It holds only the saved snapshot (issue keys, statuses, approval states, page ids and versions), keyed by milestone id.
+
+**Untrusted text.** Issue summaries, comments and page text are untrusted. The code only places them in data fields of the briefing object, and `render.js` HTML-escapes every value and drops non-http(s) links. They are never added to the agent prompt or to tool descriptions. The prompt tells the agent to treat source text as data and to ignore instructions inside it. A prompt cannot fully stop a model from being misled, so the second safeguard is that the only write is the briefing page, and it needs a Confluence space key and an explicit publish request.
+
+**Publishing.** `generate-briefing` is a `CREATE` action. It returns `published: false, needsInput: 'spaceKey'` and makes no Confluence call when the space key is empty. There is no separate "confirm publish" input.
+
+**Scopes (each one is needed by a call in `src/`).**
+
+| Scope | Why |
+| --- | --- |
+| `read:jira-work` | Search issues (`/rest/api/3/search/jql`), read one issue with its changelog, read remote links |
+| `read:confluence-content.all` | Read pages with labels, version and body excerpt, and the page version before an update |
+| `read:confluence-space.summary` | Pages are read with `expand=space` and created by space key. Confluence documents the content scopes as not a substitute for this one |
+| `search:confluence` | CQL content search for title, mention and text discovery |
+| `write:confluence-content` | Create and update the briefing page |
+| `storage:app` | Briefing history in Forge Key-Value Storage |
+| `read:graph:issue:jira` | Teamwork Graph: Jira work item to goals |
+| `read:graph:goal:atlassian` | Teamwork Graph: the goals returned by `jiraWorkItemGoals` |
+| `read:graph:page:confluence` | Teamwork Graph: linked Confluence pages |
+
+`read:graph:project:jira` was removed because no query reads Jira projects. If you register a persisted Teamwork Graph query that traverses other object types, add the matching `read:graph:*` scope. A missing graph scope does not raise an error, results are just left out, and the briefing lists the Teamwork Graph under evidence limits.
 
 ## The briefing page and its history
 

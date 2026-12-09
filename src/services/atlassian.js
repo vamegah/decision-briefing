@@ -64,7 +64,7 @@ async function runJiraSearch(jql, { maxIssues = Infinity, report, label = 'Jira 
     const pageSize = Math.min(JIRA_PAGE_SIZE, maxIssues - issues.length);
     let path = `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&maxResults=${pageSize}&fields=${encodeURIComponent(JIRA_FIELDS.join(','))}`;
     if (nextPageToken) path += `&nextPageToken=${encodeURIComponent(nextPageToken)}`;
-    const response = await api.asApp().requestJira(path, { headers: { Accept: 'application/json' } });
+    const response = await api.asUser().requestJira(path, { headers: { Accept: 'application/json' } });
     const data = await readJson(response, label);
     issues.push(...(data.issues || []));
     pages += 1;
@@ -172,7 +172,7 @@ async function runConfluenceSearch(cql, { maxPages = CONFLUENCE_PAGE_CAP, report
   let hasNext = false;
   do {
     const path = `/wiki/rest/api/content/search?cql=${encodeURIComponent(cql)}&limit=${CONFLUENCE_PAGE_SIZE}&start=${start}&expand=${encodeURIComponent(PAGE_EXPAND)}`;
-    const response = await api.asApp().requestConfluence(path, { headers: { Accept: 'application/json' } });
+    const response = await api.asUser().requestConfluence(path, { headers: { Accept: 'application/json' } });
     const data = await readJson(response, label);
     const results = data.results || [];
     pages.push(...results.map(normalizePage));
@@ -256,7 +256,7 @@ export function normalizePage(page) {
  */
 export async function getPage(pageId) {
   if (!/^\d+$/.test(String(pageId))) return null;
-  const response = await api.asApp().requestConfluence(
+  const response = await api.asUser().requestConfluence(
     route`/wiki/rest/api/content/${String(pageId)}?expand=${PAGE_EXPAND}`,
     { headers: { Accept: 'application/json' } }
   );
@@ -297,7 +297,7 @@ export async function findPagesMentioningKeys(keys, { report } = {}) {
  */
 export async function getIssue(key) {
   if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(String(key))) return null;
-  const response = await api.asApp().requestJira(
+  const response = await api.asUser().requestJira(
     route`/rest/api/3/issue/${String(key)}?fields=${JIRA_FIELDS.join(',')}`,
     { headers: { Accept: 'application/json' } }
   );
@@ -346,7 +346,7 @@ export async function getIssuesByKeys(keys, { report } = {}) {
  */
 export async function getRemoteLinks(key) {
   if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(String(key))) return [];
-  const response = await api.asApp().requestJira(route`/rest/api/3/issue/${String(key)}/remotelink`, { headers: { Accept: 'application/json' } });
+  const response = await api.asUser().requestJira(route`/rest/api/3/issue/${String(key)}/remotelink`, { headers: { Accept: 'application/json' } });
   const links = await readJson(response, `Jira remote links ${key}`);
   return (Array.isArray(links) ? links : [])
     .map((link) => ({ url: link.object?.url || '', title: link.object?.title || '' }))
@@ -370,7 +370,7 @@ function stripHtml(html) {
  *   At most CHANGELOG_ENTRY_CAP entries, oldest first.
  */
 export async function getIssueChangelog(key, { since } = {}) {
-  const response = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?expand=changelog&fields=summary,status,updated`, { headers: { Accept: 'application/json' } });
+  const response = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?expand=changelog&fields=summary,status,updated`, { headers: { Accept: 'application/json' } });
   const data = await readJson(response, `Jira issue ${key}`);
   const histories = (data.changelog?.histories || []).filter((history) => !since || new Date(history.created) >= since);
   histories.sort((a, b) => String(a.created).localeCompare(String(b.created)));
@@ -394,7 +394,7 @@ export async function createConfluencePage({ spaceKey, title, html, parentPageId
     body: { storage: { value: html, representation: 'storage' } }
   };
   if (parentPageId) body.ancestors = [{ id: String(parentPageId) }];
-  const response = await api.asApp().requestConfluence(route`/wiki/rest/api/content`, {
+  const response = await api.asUser().requestConfluence(route`/wiki/rest/api/content`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
@@ -418,11 +418,11 @@ export async function updateConfluencePage({ pageId, title, html }) {
   for (let attempt = 0; ; attempt += 1) {
     // 1. Read the current version number.
     const current = await readJson(
-      await api.asApp().requestConfluence(route`/wiki/rest/api/content/${id}?expand=version`, { headers: { Accept: 'application/json' } }),
+      await api.asUser().requestConfluence(route`/wiki/rest/api/content/${id}?expand=version`, { headers: { Accept: 'application/json' } }),
       `Confluence page ${id}`
     );
     // 2. Write the new body with version + 1.
-    const response = await api.asApp().requestConfluence(route`/wiki/rest/api/content/${id}`, {
+    const response = await api.asUser().requestConfluence(route`/wiki/rest/api/content/${id}`, {
       method: 'PUT',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -1,0 +1,26 @@
+{
+    "id":  "FEAT-004",
+    "type":  "refactor",
+    "description":  "Gaps 7 and 9: asUser reads, scope trimming, untrusted-text design note and tests, publish-gate test, remaining service/changelog/history tests, manual E2E checklist. Depends on FEAT-003.",
+    "status":  "completed",
+    "steps":  [
+                  "Switch every Jira, Confluence and TWG read and the page create/update in src/services/*.js to api.asUser(); keep kvs as the only app-level store with a comment explaining why. Verify via the Forge docs (requestConfluence asUser) that payload context supplies the user.",
+                  "Trim manifest scopes to those actually used by calls (check each of read:jira-work, read:confluence-content.all, read:confluence-space.summary, search:confluence, write:confluence-content, storage:app, read:graph:*). Run lint attempt. Record the final list and why each remains in findings.",
+                  "tests/security.test.js: asUser used and asApp never called (mock), publish gate (empty spaceKey =\u003e published false, no create/update call), untrusted issue/page text appears only in data fields and is HTML-escaped in render, agent-prompt.txt contains the untrusted-data rule.",
+                  "README: security design note (asUser, kvs asApp reason, untrusted text handling, scopes table with why). No new publish input.",
+                  "Fill remaining Gap 9 tests: service layer with mocked @forge/api (pagination, remote links, labels, error text), changelog diffing, history store; write docs/e2e-checklist.md for the live developer site.",
+                  "Commit locally."
+              ],
+    "acceptance_criteria":  [
+                                "No Jira, Confluence or Teamwork Graph call uses asApp (the mocked test fails if asApp is touched)",
+                                "npm test passes including security and service tests",
+                                "manifest scopes list contains only scopes used by calls",
+                                "docs/e2e-checklist.md exists"
+                            ],
+    "verification":  [
+                         "npm test",
+                         "npx -y @forge/cli lint (record result)"
+                     ],
+    "blocked_reason":  null,
+    "findings":  "All Jira, Confluence and TWG calls and the page create/update in src/services/atlassian.js now use api.asUser() (teamwork-graph.js already did); no asApp() remains in src (tests/security.test.js scans for it). kvs (history.js) is the only app-level store (no per-user API), commented. Forge docs (Context7) confirm api.asUser().requestConfluence exists and the Rovo action context carries the user. Scopes: removed read:graph:project:jira (no query reads projects). Final list and why: read:jira-work (search, issue+changelog, remotelink); read:confluence-content.all (page read with body/labels/version); read:confluence-space.summary (expand=space, create by space key; Forge docs say content scopes are not a substitute); search:confluence (CQL search); write:confluence-content (create/update page); storage:app (kvs); read:graph:issue:jira + read:graph:goal:atlassian (jiraWorkItemGoals); read:graph:page:confluence (confluencePageLinkedConfluencePages). A user-registered persisted TWG query may need extra read:graph:* scopes (documented in README). Tests: tests/security.test.js (8: no asApp in src, mocked asUser with asApp throwing across get/search/create/update, TWG asUser only, publish gate blank spaceKey with no product call, service gate, untrusted text escaped + javascript: URL dropped, prompt untrusted-data and publish rules, exact scope list); tests/atlassian.test.js fake now swaps asUser and makes asApp throw, plus 3 new tests (remote links, page labels/version/404-403, error text with status). History store, changelog diffing and 40-issue/publish tests already existed from FEAT-003 (history.test.js, briefing-one-page.test.js). README Security notes rewritten (asUser, kvs reason, untrusted text, publishing, scopes table). docs/e2e-checklist.md added. No new publish input. Verification: npm test -\u003e tests 92, pass 92, fail 0 (80 prior + 12 new). npx -y @forge/cli lint (app root, after manifest edit) -\u003e real run: \u00271 issue (0 errors, 0 warnings, 1 approval)\u0027, the approval is MAJOR_VERSION_RULE \u0027Change due to scope modification\u0027 (working tree vs deployed baseline), exit code 1 because of that notice, not an error. Note for later steps: docs/ (research.md etc.) was untracked in git before this FEAT; only docs/e2e-checklist.md was committed here. Files written by PowerShell Set-Content gain a BOM, avoid it (encoding test)."
+}
