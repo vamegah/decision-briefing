@@ -1,0 +1,13 @@
+﻿{
+    "task_id":  "task-close-gaps",
+    "task_description":  "Close all ten gaps in the Decision Briefing Agent (Forge Rovo agent + rovo:mcp) for Codegeist 2026: Teamwork Graph and link discovery, approval evidence, classification, history, scale, one-page cited briefing, security, tests, and repo-side submission package. Plan: .agents/tasks/close-gaps/plan.md. Research: docs/research.md.",
+    "status":  "pending",
+    "feature_order":  [
+                          "FEAT-001",
+                          "FEAT-002",
+                          "FEAT-003",
+                          "FEAT-004",
+                          "FEAT-005"
+                      ],
+    "blocked_reason":  null
+}

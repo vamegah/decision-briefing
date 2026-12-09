@@ -1,0 +1,25 @@
+﻿{
+    "id":  "FEAT-005",
+    "type":  "docs",
+    "description":  "Gap 10 repo-side submission package. No external action: no deploy, install, seed --apply, video, sharing link or Marketplace. Depends on FEAT-004.",
+    "status":  "completed",
+    "steps":  [
+                  "scripts/seed-demo.mjs: dry-run by default, prints the planned objects (launch epic with children including a blocked issue and an overdue critical issue, legal pages labelled approved/pending/rejected, a finance page, edits across several days). `--apply` is required to call the REST APIs, using env SITE_URL, ATLASSIAN_EMAIL, ATLASSIAN_API_TOKEN. Never run it with --apply. Add tests/seed-demo.test.js that checks the dry-run plan.",
+                  "docs/demo-script.md (under 5 minutes, steps from the task file, including an MCP call to https://mcp.atlassian.com/forge/\u003cappUUID\u003e with the UUID taken from app.id in manifest.yml; an admin must enable the tools first).",
+                  "docs/judge-setup.md: org-admin install and graph scopes, enabling the agent, label convention, sample prompts, and the reduced behavior if graph scopes are declined.",
+                  "docs/devpost.md: problem, audience, how it meets the Forge requirement, separate write-ups for Best Agents, Best app with Atlassian MCP, Best apps with Teamwork Graph integration (consume only). Marketplace marked deferred.",
+                  "docs/manual-steps.md: human-only actions in order: register the persisted Cypher query in TWG Labs as app contributor, `forge variables set TWG_LINKED_PAGES_QUERY_KEY`, deploy, install, seed --apply, record and upload video, create the sharing link and test on a second site, Marketplace decision, submit before Dec 22 2026 12:00pm PST.",
+                  "README: final pass (features, label convention, TWG note, cut or deferred items with reasons, Marketplace: deferred). Commit locally."
+              ],
+    "acceptance_criteria":  [
+                                "`node scripts/seed-demo.mjs` prints the plan and makes no network call",
+                                "All listed docs exist and reference real file paths, scopes and commands used in the repo",
+                                "README records every cut or deferred gap with a reason"
+                            ],
+    "verification":  [
+                         "npm test",
+                         "node scripts/seed-demo.mjs"
+                     ],
+    "blocked_reason":  null,
+    "findings":  "Added scripts/seed-demo.mjs (dry run by default; --apply needs SITE_URL, ATLASSIAN_EMAIL, ATLASSIAN_API_TOKEN, JIRA_PROJECT_KEY, CONFLUENCE_SPACE_KEY; --stage=2 makes later-day edits; exports buildSeedPlan and run for tests), tests/seed-demo.test.js (6 tests, no network), docs/demo-script.md, judge-setup.md, devpost.md, manual-steps.md, and a README pass (features, cut/deferred table incl. \u0027Marketplace: deferred\u0027, submission docs; stale MVP limitations removed). MCP URL uses app UUID 2d35d0bf-9f06-42d6-b5c9-a14a39faeac1 from manifest app.id. REST shapes (issue, issueLink, remotelink, transitions, Confluence content, label POST [{prefix,name}]) follow Atlassian docs; label endpoint confirmed on the v1 docs page, issueLink direction (blocker as inwardIssue) is UNVERIFIED and flagged in the script header and manual-steps.md step 7. Manifest not edited, so lint not re-run. Verification: npm test -\u003e tests 99, pass 99, fail 0 (92 prior + 7 new, 6 in seed-demo plus encoding entries for new files); node scripts/seed-demo.mjs -\u003e printed the dry-run plan, no network call. --apply was never run."
+}

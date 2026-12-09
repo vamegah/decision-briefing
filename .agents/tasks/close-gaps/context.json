@@ -1,0 +1,31 @@
+{
+  "project_type": "Atlassian Forge app (existing, already registered): rovo:agent + rovo:mcp + 4 actions (find-linked-work, check-blockers, recent-changes, generate-briefing), plain ESM JavaScript, no UI, no build step",
+  "language": "JavaScript (ES modules, package.json type=module), Node 24, Forge runtime nodejs24.x",
+  "build_system": "npm only, no bundler; Forge packages the source tree. Run `npm install` after any dependency change. The forge CLI is NOT installed on this machine.",
+  "test_framework": "node:test via `node --test` (tests/*.test.js) with node:assert/strict. To mock @forge/api and @forge/kvs, prefer services that take an injected client with a default import, or node:test mock.module (needs --experimental-test-module-mocks on Node 24; if used, add it to the npm test script and note it).",
+  "build_command": "npm install",
+  "test_command": "npm test",
+  "verification_instructions": "1) `npm test` must pass (baseline today: 8 tests). 2) After any manifest.yml edit try `npx -y @forge/cli lint` from the app root and record the output in the FEAT findings; if it cannot run, say so, never claim lint passed. 3) Never run forge deploy, install, register, create, variables set, seed --apply, or anything that touches a real site.",
+  "snapshot_or_generated_files": null,
+  "environment_constraints": "Windows PowerShell. Do not touch sibling projects context-decay-monitor or regulated-handoff-context. No app.id change. No deploy, install, Marketplace, video upload or distribution. Teamwork Graph persisted-query registration and setting the TWG_LINKED_PAGES_QUERY_KEY env var are manual user steps (docs/manual-steps.md). Keep each action under about 20 s and 1 MB of output (Rovo limits). TWG is Preview, user-context only, and fails silently on missing scopes.",
+  "contribution_requirements": "AGENTS.md: vanilla idiomatic JS; VERBOSE comments an intermediate JS developer with little Forge experience can follow; prefer asUser(); minimal scopes; forge lint after manifest edits; UI Kit only (no UI planned); simplest solution. It also says to tell the user \"Let's Forge ahead with your first app!\" at the start and to share a Forge pun when one fits.",
+  "key_patterns": "src/services = API calls, src/domain = pure logic, src/storage = kvs; entry points exported from src/index.js wrapped by runWithDiagnostics; readable Error messages; HTML escaped with escapeHtml in render.js; tools return needsInput instead of guessing (see generateBriefing spaceKey). Thresholds and label conventions live in src/config.js (created in FEAT-001). Every discovered item carries discovery:{source:'graph'|'link'|'text',via}.",
+  "relevant_files": [
+    "src/index.js",
+    "src/services/atlassian.js",
+    "src/services/briefing.js",
+    "src/domain/decision-engine.js",
+    "src/domain/render.js",
+    "src/storage/history.js",
+    "resources/agent/prompts/agent-prompt.txt",
+    "manifest.yml",
+    "package.json",
+    "README.md",
+    "tests/briefing-render.test.js",
+    "tests/decision-engine.test.js",
+    "docs/research.md",
+    ".agents/tasks/close-gaps/plan.md",
+    ".agents/tasks/close-gaps-codegeist-2026.md"
+  ],
+  "directory_structure": "src/{index.js,services,domain,storage}; resources/agent/prompts/agent-prompt.txt; tests/; docs/research.md; manifest.yml; setup.ps1; README.md; .agents/tasks/"
+}
