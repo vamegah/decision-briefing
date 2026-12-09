@@ -1,0 +1,17 @@
+{
+  "name": "decision-briefing-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Atlassian Forge Rovo agent for evidence-based milestone decision briefings",
+  "scripts": {
+    "test": "node --test",
+    "test:watch": "node --test --watch",
+    "lint": "forge lint"
+  },
+  "dependencies": {
+    "@forge/api": "^5.1.1",
+    "@forge/kvs": "^2.1.3"
+  },
+  "devDependencies": {}
+}

@@ -1,0 +1,20 @@
+﻿# Dependencies
+node_modules/
+
+# Forge local artifacts
+.atlassian/
+.forge/tunnel-output
+.forge/*cache*
+.forge/*.log
+
+# Logs
+*.log
+npm-debug.log*
+
+# Secrets
+.env
+.env.*
+
+# OS / test output
+.DS_Store
+coverage/
