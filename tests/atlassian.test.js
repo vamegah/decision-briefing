@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import api from '@forge/api';
-import { getEpicChildren, normalizePage, searchConfluence, updateConfluencePage, getIssueChangelog } from '../src/services/atlassian.js';
+import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, updateConfluencePage, getIssueChangelog } from '../src/services/atlassian.js';
 import { EXCERPT_CHARS, JIRA_PAGE_SIZE, JIRA_PAGE_CAP } from '../src/config.js';
 /** A fake fetch Response with the three members atlassian.js uses. */
 function reply(status, body) {
@@ -9,20 +9,23 @@ function reply(status, body) {
   return { status, ok: status >= 200 && status < 300, text: async () => text };
 }
 /**
- * Replace api.asApp for the duration of one test. `handlers` receives the request path and options.
- * The default export of @forge/api is a plain object, so its asApp function can be swapped and restored.
+ * Replace api.asUser for the duration of one test (api.asApp throws, so any app-level call fails the test). `handlers` receives the request path and options.
+ * The default export of @forge/api is a plain object, so its asUser function can be swapped and restored.
  */
 async function withFakeApi(handlers, run) {
-  const original = api.asApp;
+  const original = api.asUser;
+  const originalAsApp = api.asApp;
   const calls = [];
-  api.asApp = () => ({
+  api.asApp = () => { throw new Error('asApp must not be used for Jira or Confluence calls'); };
+  api.asUser = () => ({
     requestJira: async (path, options) => { calls.push({ product: 'jira', path: String(path), options }); return handlers.jira(String(path), options); },
     requestConfluence: async (path, options) => { calls.push({ product: 'confluence', path: String(path), options }); return handlers.confluence(String(path), options); }
   });
   try {
     await run(calls);
   } finally {
-    api.asApp = original;
+    api.asUser = original;
+    api.asApp = originalAsApp;
   }
 }
 const rawIssue = (n) => ({ id: String(n), key: `MKT-${n}`, self: 'https://s.atlassian.net/rest/api/3/issue/1', fields: { summary: `Issue ${n}`, status: { name: 'To Do', statusCategory: { key: 'new' } } } });
@@ -116,5 +119,46 @@ test('the changelog is returned as structured entries, filtered by date and limi
     assert.equal(entries.length, 2);
     assert.deepEqual(entries[0].items[0], { field: 'status', from: 'In Review', to: 'Blocked' });
     assert.equal(entries[0].author, 'Dana');
+  });
+});
+
+test('remote links (smart links) are read with url and title, and entries without a url are dropped', async () => {
+  const jira = () => reply(200, [
+    { object: { url: 'https://s.atlassian.net/wiki/spaces/M/pages/501', title: 'Campaign copy' } },
+    { object: { title: 'No url here' } }
+  ]);
+  await withFakeApi({ jira }, async (calls) => {
+    const links = await getRemoteLinks('MKT-1');
+    assert.deepEqual(links, [{ url: 'https://s.atlassian.net/wiki/spaces/M/pages/501', title: 'Campaign copy' }]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].product, 'jira');
+  });
+  // A key that is not a valid issue key makes no request at all.
+  await withFakeApi({ jira: () => { throw new Error('must not be called'); } }, async () => {
+    assert.deepEqual(await getRemoteLinks('not a key'), []);
+  });
+});
+
+test('a Confluence page read returns labels, version and editor; a 404 or 403 returns null', async () => {
+  const page = { id: '501', title: 'Copy', metadata: { labels: { results: [{ name: 'legal-approved' }, { name: 'finance-pending' }] } }, version: { number: 3, by: { displayName: 'Dana' }, when: '2026-11-29T10:00:00Z' }, body: { storage: { value: '<p>ok</p>' } } };
+  await withFakeApi({ confluence: () => reply(200, page) }, async () => {
+    const result = await getPage('501');
+    assert.deepEqual(result.labels, ['legal-approved', 'finance-pending']);
+    assert.equal(result.version, 3);
+    assert.equal(result.lastEditor, 'Dana');
+  });
+  for (const status of [404, 403]) {
+    await withFakeApi({ confluence: () => reply(status, { message: 'no' }) }, async () => {
+      assert.equal(await getPage('501'), null);
+    });
+  }
+});
+
+test('API errors carry the call name, the HTTP status and the response text', async () => {
+  await withFakeApi({ jira: () => reply(500, 'Jira is down') }, async () => {
+    await assert.rejects(getEpicChildren('MKT-0'), (error) => error.status === 500 && /Children of MKT-0 failed \(500\)/.test(error.message) && /Jira is down/.test(error.message));
+  });
+  await withFakeApi({ confluence: () => reply(400, { message: 'bad cql' }) }, async () => {
+    await assert.rejects(searchConfluence('launch'), (error) => error.status === 400 && /Confluence text search failed \(400\)/.test(error.message));
   });
 });
