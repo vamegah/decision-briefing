@@ -19,13 +19,7 @@ npm test
 forge login
 ```
 
-Register this source tree as a new Forge app. This is a new project, so do not reuse the app ID from ContextDecayMonitor. The command updates `app.id` in `manifest.yml`.
-
-```powershell
-forge register decision-briefing-agent
-```
-
-Do not run `forge register` a second time after deployment: registering again creates a new app ID and disconnects the previous app's environments and storage.
+This app is already registered (its `app.id` is in `manifest.yml`). Never run `forge register` again: registering creates a new app ID and disconnects the existing environments and storage.
 
 ## Validate and deploy
 
