@@ -6,6 +6,11 @@ import {
 } from './services/briefing.js';
 import { classifyIssue } from './domain/decision-engine.js';
 
+/**
+ * Read the milestone from the action input and fail clearly if it is empty.
+ * @param {{milestone?: string}} payload Raw action input from Rovo.
+ * @returns {string} The trimmed milestone text.
+ */
 function requireMilestone(payload) {
   const milestone = String(payload?.milestone || '').trim();
 
@@ -16,6 +21,14 @@ function requireMilestone(payload) {
   return milestone;
 }
 
+/**
+ * Wrap an action so start, success and failure are logged.
+ * Errors are logged and re-thrown so Rovo shows the readable message.
+ * @param {string} actionName Name used in log lines.
+ * @param {{milestone?: string}} payload Raw action input (only the milestone is logged).
+ * @param {() => Promise<object>} operation The real work to run.
+ * @returns {Promise<object>} Whatever the operation returns.
+ */
 async function runWithDiagnostics(actionName, payload, operation) {
   const milestone = String(payload?.milestone || '').slice(0, 120);
 
@@ -39,6 +52,11 @@ async function runWithDiagnostics(actionName, payload, operation) {
   }
 }
 
+/**
+ * Action "find-linked-work": list Jira issues and Confluence pages matching a milestone.
+ * @param {{milestone: string}} payload Action input from Rovo.
+ * @returns {Promise<object>} Counts and items for Jira and Confluence.
+ */
 export async function findLinkedWork(payload) {
   return runWithDiagnostics(
     'find-linked-work',
@@ -67,6 +85,11 @@ export async function findLinkedWork(payload) {
   );
 }
 
+/**
+ * Action "check-blockers": split Jira work into blockers (red) and watch items (amber) and list approval gaps.
+ * @param {{milestone: string}} payload Action input from Rovo.
+ * @returns {Promise<object>} Blockers, watch items, approval gaps and totals.
+ */
 export async function checkBlockers(payload) {
   return runWithDiagnostics(
     'check-blockers',
@@ -111,6 +134,11 @@ export async function checkBlockers(payload) {
   );
 }
 
+/**
+ * Action "recent-changes": report what changed in the lookback window and since the last saved briefing.
+ * @param {{milestone: string, sinceDays?: number}} payload Action input; sinceDays is clamped to 1-90 and defaults to 14.
+ * @returns {Promise<object>} The previous briefing summary and the list of changes.
+ */
 export async function recentChanges(payload) {
   return runWithDiagnostics(
     'recent-changes',
@@ -137,6 +165,12 @@ export async function recentChanges(payload) {
   );
 }
 
+/**
+ * Action "generate-briefing": build the Green/Amber/Red briefing and publish it as a Confluence page.
+ * Returns needsInput instead of guessing when no space key is given, so no page is created by accident.
+ * @param {{milestone: string, spaceKey?: string, parentPageId?: string, sinceDays?: number}} payload Action input from Rovo.
+ * @returns {Promise<object>} The published briefing, or a needsInput response.
+ */
 export async function generateBriefing(payload) {
   return runWithDiagnostics(
     'generate-briefing',

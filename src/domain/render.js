@@ -1,12 +1,29 @@
+/**
+ * Escape characters that are special in HTML so source text cannot inject markup.
+ * @param {string} [value] Raw text.
+ * @returns {string} Escaped text.
+ */
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
+/**
+ * Render one coloured section (heading plus list of cited items).
+ * @param {string} title Section heading.
+ * @param {object[]} items Briefing items.
+ * @param {string} color CSS colour for the heading.
+ * @returns {string} HTML.
+ */
 function renderSection(title, items, color) {
   const rows = items.length ? items.map((item) => `<li><strong>${escapeHtml(item.title)}</strong><br/>${escapeHtml(item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/><em>Owner:</em> ${escapeHtml(item.owner)}${item.dueDate ? ` · <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''}${item.url ? `<br/><a href="${escapeHtml(item.url)}">Open source (${escapeHtml(item.sourceType)})</a>` : ''}</li>`).join('') : '<li>No verified items found.</li>';
   return `<h2><span style="color:${color}">${title}</span></h2><ul>${rows}</ul>`;
 }
 
+/**
+ * Render a briefing as Confluence storage-format HTML.
+ * @param {object} briefing Briefing from buildDecisionBriefing.
+ * @returns {string} HTML for the page body.
+ */
 export function renderBriefingHtml(briefing) {
   return [
     `<h1>Decision Briefing: ${escapeHtml(briefing.milestone)}</h1>`,

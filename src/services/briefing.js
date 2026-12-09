@@ -13,6 +13,12 @@ import {
 } from '../storage/history.js';
 import { renderBriefingHtml } from '../domain/render.js';
 
+/**
+ * Gather Jira issues, Confluence pages, the previous briefing and recent changes for a milestone.
+ * @param {string} milestone Milestone name or phrase.
+ * @param {number} [sinceDays=14] How many days back to look for changes.
+ * @returns {Promise<{milestone: string, issues: object[], pages: object[], changes: object[], previousBriefing: object|null}>}
+ */
 export async function collectEvidence(milestone, sinceDays = 14) {
   if (!milestone || !String(milestone).trim()) {
     throw new Error('A milestone is required.');
@@ -126,6 +132,12 @@ export async function collectEvidence(milestone, sinceDays = 14) {
   };
 }
 
+/**
+ * Collect evidence and run the decision engine on it. Does not publish anything.
+ * @param {string} milestone Milestone name or phrase.
+ * @param {number} [sinceDays=14] Lookback window in days.
+ * @returns {Promise<object>} The evidence plus the built briefing.
+ */
 export async function makeBriefing(milestone, sinceDays = 14) {
   // Collect the evidence before building the decision briefing.
   const evidence = await collectEvidence(milestone, sinceDays);
@@ -141,6 +153,11 @@ export async function makeBriefing(milestone, sinceDays = 14) {
   };
 }
 
+/**
+ * Build a briefing, create the Confluence page and save a snapshot for the next comparison.
+ * @param {{milestone: string, spaceKey: string, parentPageId?: string, sinceDays?: number}} args Publish options.
+ * @returns {Promise<object>} The briefing with pageId, pageUrl and title.
+ */
 export async function publishBriefing({
   milestone,
   spaceKey,

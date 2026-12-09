@@ -3,6 +3,12 @@ const REJECTED_TERMS = /\b(rejected|denied|not approved|blocked by legal|complia
 const LEGAL_TERMS = /\b(legal|privacy|compliance|regulatory|brand review)\b/i;
 const FINANCE_TERMS = /\b(finance|budget|purchase order|funding)\b/i;
 
+/**
+ * Classify a Jira issue as RED (blocked, or overdue and critical), AMBER (open or overdue) or GREEN (done).
+ * @param {object} issue Normalized issue.
+ * @param {Date} [now] Current time, injectable for tests.
+ * @returns {"RED"|"AMBER"|"GREEN"}
+ */
 export function classifyIssue(issue, now = new Date()) {
   const status = String(issue.status || '').toLowerCase();
   const priority = String(issue.priority || '').toLowerCase();
@@ -16,10 +22,21 @@ export function classifyIssue(issue, now = new Date()) {
   return 'GREEN';
 }
 
+/**
+ * Tell whether a status name means the work is finished.
+ * @param {string} [status] Jira status name.
+ * @returns {boolean}
+ */
 export function isDone(status = '') {
   return /done|closed|resolved|complete|cancelled/i.test(String(status));
 }
 
+/**
+ * Classify approval text: rejection wins, then approval, otherwise AMBER because evidence is missing.
+ * @param {string} [text] Page text.
+ * @param {string[]} [labels] Page labels.
+ * @returns {"RED"|"AMBER"|"GREEN"}
+ */
 export function classifyApprovalEvidence(text = '', labels = []) {
   const content = `${text} ${(labels || []).join(' ')}`;
   if (REJECTED_TERMS.test(content)) return 'RED';
@@ -27,6 +44,11 @@ export function classifyApprovalEvidence(text = '', labels = []) {
   return 'AMBER';
 }
 
+/**
+ * Build the Green/Amber/Red briefing from issues, pages and changes. Pure function with no API calls.
+ * @param {object} input Evidence: milestone, issues, pages, changes, previousBriefing, generatedAt.
+ * @returns {object} Briefing with overall status, counts, sections, changes and decisions.
+ */
 export function buildDecisionBriefing({ milestone, issues = [], pages = [], changes = [], previousBriefing = null, generatedAt = new Date() }) {
   const green = [];
   const amber = [];

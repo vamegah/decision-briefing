@@ -1,0 +1,27 @@
+﻿{
+    "id":  "FEAT-001",
+    "type":  "chore",
+    "description":  "Gap 8 plus tooling baseline. Stub resolver, src/decision-briefing.js and .forge/tunnel-output are already removed and committed. Do the rest, and create src/config.js used by later FEATs. Independent of later FEATs but must come first.",
+    "status":  "completed",
+    "steps":  [
+                  "Check manifest.yml has no resolver/function reference to removed code and `git ls-files` has no .forge/tunnel-output; confirm .gitignore covers it.",
+                  "Upgrade @forge/api to ^8.6.0 in package.json, run npm install, run npm test. Read node_modules/@forge/api typings and note the exact requestTeamworkGraph signature in findings.",
+                  "Create src/config.js exporting frozen constants: APPROVAL_LABELS (legal/finance x approved/rejected/pending), EXPECTED_APPROVERS, AT_RISK_DUE_DAYS, STALE_DAYS, MAX_ITEMS_PER_SECTION, MAX_PAGE_CHARS, MAX_SNAPSHOTS, JIRA_PAGE_CAP, CONFLUENCE_PAGE_CAP, EXCERPT_CHARS, PUBLISH_MODE=update, TWG_OPERATION_PREFIX=briefing. Verbose comments.",
+                  "Add tests/encoding.test.js: every file under src, tests, resources, README.md, manifest.yml is valid UTF-8 and contains no U+FFFD and no mojibake sequence (U+00E2 U+20AC). Files are already clean.",
+                  "README.md: replace the `forge register` instruction with \"this app is already registered; never re-register\", fix setup text only. Do not document features yet.",
+                  "Add JSDoc and plain-language comments to every exported function in src/ (index.js, services, domain, storage) per AGENTS.md. No behavior change.",
+                  "Commit locally."
+              ],
+    "acceptance_criteria":  [
+                                "npm test passes (8 baseline plus new encoding tests)",
+                                "src/config.js exists and is imported by nothing yet or only by tests",
+                                "README no longer instructs forge register",
+                                "package.json has @forge/api ^8.x"
+                            ],
+    "verification":  [
+                         "npm test",
+                         "npx -y @forge/cli lint (record result)"
+                     ],
+    "blocked_reason":  null,
+    "findings":  "Manifest has no resolver/function reference to removed code (functions: findLinkedWork, checkBlockers, recentChanges, generateBriefing only); git ls-files has no .forge/tunnel-output; .gitignore already lists .forge/tunnel-output. @forge/api upgraded to ^8.6.0 (npm install ok). Installed typings (node_modules/@forge/api/out/index.d.ts:48): requestTeamworkGraph: (query: string, variables?: any, operationName?: string, extensions?: any, headers?: Record\u003cstring, any\u003e) =\u003e Promise\u003cAPIResponse\u003e. Wrapper in api/fetch.d.ts returns Promise\u003cResponse\u003e. src/config.js created (frozen constants, imported by nothing yet). tests/encoding.test.js added: one test per file under src, tests, resources plus README.md and manifest.yml (13 tests). README no longer instructs forge register. JSDoc added to all functions in src (exported and internal), no behavior change. Verification: npm test -\u003e tests 21, pass 21, fail 0 (8 baseline + 13 encoding). npx -y @forge/cli lint (run in app root; manifest not edited) -\u003e \u0027No issues found.\u0027. Note: npm install reports 2 moderate audit advisories (not addressed). Note for later FEATs: the 8 baseline tests do not mock @forge/api; config.js PUBLISH_MODE=update and TWG_OPERATION_PREFIX=briefing as specified."
+}
