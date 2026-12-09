@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import api from '@forge/api';
+import { routePath } from './helpers/forge-route.js';
 import { getPage, getIssue, getRemoteLinks, createConfluencePage, updateConfluencePage, searchJira } from '../src/services/atlassian.js';
 import { twgRequest } from '../src/services/teamwork-graph.js';
 import { generateBriefing } from '../src/index.js';
@@ -39,9 +40,9 @@ test('Jira and Confluence reads and the page create/update use asUser and never 
   const used = [];
   api.asApp = () => { throw new Error('asApp must never be called'); };
   api.asUser = () => ({
-    requestJira: async (path) => { path = String(path); used.push(`jira ${path}`); return reply(200, path.includes('remotelink') ? [] : { key: 'MKT-1', fields: {}, issues: [], isLast: true }); },
-    requestConfluence: async (path, options) => {
-      path = String(path);
+    requestJira: async (url) => { const path = routePath(url); used.push(`jira ${path}`); return reply(200, path.includes('remotelink') ? [] : { key: 'MKT-1', fields: {}, issues: [], isLast: true }); },
+    requestConfluence: async (url, options) => {
+      const path = routePath(url);
       used.push(`confluence ${options?.method || 'GET'} ${path}`);
       return reply(200, { id: '5', version: { number: 1 }, results: [] });
     }

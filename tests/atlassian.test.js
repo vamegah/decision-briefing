@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import api from '@forge/api';
 import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, updateConfluencePage, getIssueChangelog } from '../src/services/atlassian.js';
 import { EXCERPT_CHARS, JIRA_PAGE_SIZE, JIRA_PAGE_CAP } from '../src/config.js';
+import { routePath } from './helpers/forge-route.js';
 /** A fake fetch Response with the three members atlassian.js uses. */
 function reply(status, body) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
@@ -18,8 +19,8 @@ async function withFakeApi(handlers, run) {
   const calls = [];
   api.asApp = () => { throw new Error('asApp must not be used for Jira or Confluence calls'); };
   api.asUser = () => ({
-    requestJira: async (path, options) => { calls.push({ product: 'jira', path: String(path), options }); return handlers.jira(String(path), options); },
-    requestConfluence: async (path, options) => { calls.push({ product: 'confluence', path: String(path), options }); return handlers.confluence(String(path), options); }
+    requestJira: async (url, options) => { const path = routePath(url); calls.push({ product: 'jira', path, options }); return handlers.jira(path, options); },
+    requestConfluence: async (url, options) => { const path = routePath(url); calls.push({ product: 'confluence', path, options }); return handlers.confluence(path, options); }
   });
   try {
     await run(calls);

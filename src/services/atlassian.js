@@ -62,8 +62,13 @@ async function runJiraSearch(jql, { maxIssues = Infinity, report, label = 'Jira 
   let pages = 0;
   do {
     const pageSize = Math.min(JIRA_PAGE_SIZE, maxIssues - issues.length);
-    let path = `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&maxResults=${pageSize}&fields=${encodeURIComponent(JIRA_FIELDS.join(','))}`;
-    if (nextPageToken) path += `&nextPageToken=${encodeURIComponent(nextPageToken)}`;
+    // Forge only sends requests whose URL was built with the `route` tag (a plain string is
+    // refused with "You must create your route using the 'route' export"). `route` also
+    // URL-encodes every value placed after the "?", so the JQL and the token are not encoded here.
+    const fields = JIRA_FIELDS.join(',');
+    const path = nextPageToken
+      ? route`/rest/api/3/search/jql?jql=${jql}&maxResults=${pageSize}&fields=${fields}&nextPageToken=${nextPageToken}`
+      : route`/rest/api/3/search/jql?jql=${jql}&maxResults=${pageSize}&fields=${fields}`;
     const response = await api.asUser().requestJira(path, { headers: { Accept: 'application/json' } });
     const data = await readJson(response, label);
     issues.push(...(data.issues || []));
@@ -171,7 +176,8 @@ async function runConfluenceSearch(cql, { maxPages = CONFLUENCE_PAGE_CAP, report
   let fetchedPages = 0;
   let hasNext = false;
   do {
-    const path = `/wiki/rest/api/content/search?cql=${encodeURIComponent(cql)}&limit=${CONFLUENCE_PAGE_SIZE}&start=${start}&expand=${encodeURIComponent(PAGE_EXPAND)}`;
+    // Built with `route` for the same reason as the Jira search; `route` encodes the CQL.
+    const path = route`/wiki/rest/api/content/search?cql=${cql}&limit=${CONFLUENCE_PAGE_SIZE}&start=${start}&expand=${PAGE_EXPAND}`;
     const response = await api.asUser().requestConfluence(path, { headers: { Accept: 'application/json' } });
     const data = await readJson(response, label);
     const results = data.results || [];
