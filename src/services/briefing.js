@@ -1,7 +1,5 @@
 
 import {
-  searchJira,
-  searchConfluence,
   getIssueChangelog,
   createConfluencePage
 } from './atlassian.js';
@@ -12,25 +10,34 @@ import {
   saveBriefing
 } from '../storage/history.js';
 import { renderBriefingHtml } from '../domain/render.js';
+import { resolveSeed, discoverLinkedWork } from './discovery.js';
 
 /**
  * Gather Jira issues, Confluence pages, the previous briefing and recent changes for a milestone.
  * @param {string} milestone Milestone name or phrase.
  * @param {number} [sinceDays=14] How many days back to look for changes.
- * @returns {Promise<{milestone: string, issues: object[], pages: object[], changes: object[], previousBriefing: object|null}>}
+ * @param {{seedKey?: string, cloudId?: string}} [options] seedKey picks an exact epic key or page id; cloudId enables the Teamwork Graph.
+ * @returns {Promise<object>} The evidence, or {needsInput: 'seed', candidates} when several seeds match.
  */
-export async function collectEvidence(milestone, sinceDays = 14) {
+export async function collectEvidence(milestone, sinceDays = 14, options = {}) {
   if (!milestone || !String(milestone).trim()) {
     throw new Error('A milestone is required.');
   }
 
   console.log('[briefing] Collecting evidence', { milestone });
 
-  const [issues, pages, previousBriefing] = await Promise.all([
-    searchJira(milestone),
-    searchConfluence(milestone),
+  // Step 1: decide which epic or page this milestone means. Ask the user if it is ambiguous.
+  const resolved = await resolveSeed(milestone, options.seedKey);
+  if (resolved.needsInput) {
+    return { milestone, needsInput: resolved.needsInput, candidates: resolved.candidates };
+  }
+
+  // Step 2: follow links, the Teamwork Graph and (as a fallback) text search from that seed.
+  const [discovered, previousBriefing] = await Promise.all([
+    discoverLinkedWork(resolved.seed, { milestone, cloudId: options.cloudId }),
     getPreviousBriefing(milestone)
   ]);
+  const { issues, pages, evidenceLimitations, seed, goals } = discovered;
 
   const days = Math.max(1, Number(sinceDays) || 14);
   const cutoff = Date.now() - days * 86400000;
@@ -128,7 +135,10 @@ export async function collectEvidence(milestone, sinceDays = 14) {
     issues,
     pages,
     changes,
-    previousBriefing
+    previousBriefing,
+    seed,
+    goals,
+    evidenceLimitations
   };
 }
 
@@ -136,11 +146,13 @@ export async function collectEvidence(milestone, sinceDays = 14) {
  * Collect evidence and run the decision engine on it. Does not publish anything.
  * @param {string} milestone Milestone name or phrase.
  * @param {number} [sinceDays=14] Lookback window in days.
- * @returns {Promise<object>} The evidence plus the built briefing.
+ * @param {{seedKey?: string, cloudId?: string}} [options] Seed and site, see collectEvidence.
+ * @returns {Promise<object>} The evidence plus the built briefing, or {needsInput: 'seed', candidates}.
  */
-export async function makeBriefing(milestone, sinceDays = 14) {
+export async function makeBriefing(milestone, sinceDays = 14, options = {}) {
   // Collect the evidence before building the decision briefing.
-  const evidence = await collectEvidence(milestone, sinceDays);
+  const evidence = await collectEvidence(milestone, sinceDays, options);
+  if (evidence.needsInput) return evidence;
 
   const briefing = buildDecisionBriefing({
     ...evidence,
@@ -155,14 +167,16 @@ export async function makeBriefing(milestone, sinceDays = 14) {
 
 /**
  * Build a briefing, create the Confluence page and save a snapshot for the next comparison.
- * @param {{milestone: string, spaceKey: string, parentPageId?: string, sinceDays?: number}} args Publish options.
+ * @param {{milestone: string, spaceKey: string, parentPageId?: string, sinceDays?: number, seedKey?: string, cloudId?: string}} args Publish options.
  * @returns {Promise<object>} The briefing with pageId, pageUrl and title.
  */
 export async function publishBriefing({
   milestone,
   spaceKey,
   parentPageId,
-  sinceDays = 14
+  sinceDays = 14,
+  seedKey,
+  cloudId
 }) {
   if (!spaceKey || !String(spaceKey).trim()) {
     throw new Error('A Confluence space key is required to publish.');
@@ -173,7 +187,9 @@ export async function publishBriefing({
     spaceKey
   });
 
-  const result = await makeBriefing(milestone, sinceDays);
+  const result = await makeBriefing(milestone, sinceDays, { seedKey, cloudId });
+  // Several seeds matched: publish nothing and let the caller ask the user which one is meant.
+  if (result.needsInput) return { published: false, ...result };
 
   const title =
     `Decision Briefing — ${milestone} — ${new Date().toISOString().slice(0, 10)}`;
