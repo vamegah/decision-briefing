@@ -1,0 +1,140 @@
+app:
+  id: ari:cloud:ecosystem::app/2d35d0bf-9f06-42d6-b5c9-a14a39faeac1
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  compatibility:
+    confluence:
+      required: true
+    jira:
+      required: false
+  rovo:
+    tag: briefing
+    description: Evidence-based launch readiness briefings from Jira and Confluence
+    keywords:
+      - launch
+      - decisions
+      - blockers
+      - legal
+      - briefs
+
+modules:
+  rovo:agent:
+    - key: decision-briefing-agent
+      name: Decision Briefing Agent
+      description: Creates evidence-based Green, Amber and Red milestone briefings
+        from Jira and Confluence.
+      prompt: resource:agent-prompts;prompts/agent-prompt.txt
+      conversationStarters:
+        - Brief me on the Q1 campaign launch.
+        - What is blocking the product launch?
+        - What changed since the last launch briefing?
+        - Create a decision briefing for the mobile app release.
+      actions:
+        - find-linked-work
+        - check-blockers
+        - recent-changes
+        - generate-briefing
+
+  rovo:mcp:
+    - key: decision-briefing-mcp
+      name: Decision Briefing MCP
+      tools:
+        - find-linked-work
+        - check-blockers
+        - recent-changes
+        - generate-briefing
+
+  action:
+    - key: find-linked-work
+      name: Find linked work
+      function: findLinkedWork
+      actionVerb: GET
+      description: Find Jira epics and issues and related Confluence pages for a
+        business milestone. Provide a concise milestone name or phrase.
+      inputs:
+        milestone:
+          title: Milestone
+          type: string
+          required: true
+          description: The launch, campaign, release, or business milestone to investigate.
+
+    - key: check-blockers
+      name: Check blockers
+      function: checkBlockers
+      actionVerb: GET
+      description: Identify unresolved Jira work, blocked issues, overdue work,
+        unresolved dependencies, and missing approval evidence for a milestone.
+      inputs:
+        milestone:
+          title: Milestone
+          type: string
+          required: true
+          description: The milestone or project phrase to investigate.
+
+    - key: recent-changes
+      name: Recent changes
+      function: recentChanges
+      actionVerb: GET
+      description: Find Jira issues updated recently and compare the current milestone
+        evidence with the previous saved briefing.
+      inputs:
+        milestone:
+          title: Milestone
+          type: string
+          required: true
+          description: The milestone or project phrase to investigate.
+        sinceDays:
+          title: Lookback days
+          type: number
+          required: false
+          description: Number of days to look back. Defaults to 14.
+
+    - key: generate-briefing
+      name: Generate decision briefing
+      function: generateBriefing
+      actionVerb: CREATE
+      description: Generate an evidence-based Green, Amber and Red decision briefing
+        and publish it as a Confluence page. Publishing creates a new page.
+      inputs:
+        milestone:
+          title: Milestone
+          type: string
+          required: true
+          description: The launch, campaign, release, or business milestone.
+        spaceKey:
+          title: Confluence space key
+          type: string
+          required: true
+          description: The Confluence space key in which to create the briefing page.
+        parentPageId:
+          title: Parent page ID
+          type: string
+          required: false
+          description: Optional parent page ID for the new briefing.
+          
+  function:
+    - key: findLinkedWork
+      handler: index.findLinkedWork
+    - key: checkBlockers
+      handler: index.checkBlockers
+    - key: recentChanges
+      handler: index.recentChanges
+    - key: generateBriefing
+      handler: index.generateBriefing
+    - key: resolver
+      handler: decision-briefing.messageLogger
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:confluence-content.all
+    - read:confluence-space.summary
+    - search:confluence
+    - write:confluence-content
+    - storage:app
+
+resources:
+  - key: agent-prompts
+    path: resources/agent

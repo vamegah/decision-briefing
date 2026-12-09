@@ -1,0 +1,201 @@
+
+import {
+  searchJira,
+  searchConfluence,
+  getIssueChangelog,
+  createConfluencePage
+} from './atlassian.js';
+
+import { buildDecisionBriefing } from '../domain/decision-engine.js';
+import {
+  getPreviousBriefing,
+  saveBriefing
+} from '../storage/history.js';
+import { renderBriefingHtml } from '../domain/render.js';
+
+export async function collectEvidence(milestone, sinceDays = 14) {
+  if (!milestone || !String(milestone).trim()) {
+    throw new Error('A milestone is required.');
+  }
+
+  console.log('[briefing] Collecting evidence', { milestone });
+
+  const [issues, pages, previousBriefing] = await Promise.all([
+    searchJira(milestone),
+    searchConfluence(milestone),
+    getPreviousBriefing(milestone)
+  ]);
+
+  const days = Math.max(1, Number(sinceDays) || 14);
+  const cutoff = Date.now() - days * 86400000;
+
+  const changedIssues = issues.filter(
+    (issue) =>
+      issue.updated &&
+      new Date(issue.updated).getTime() >= cutoff
+  );
+
+  const changelogLists = await Promise.all(
+    changedIssues.slice(0, 15).map((issue) =>
+      getIssueChangelog(issue.key).catch((error) => {
+        console.error(
+          `[briefing] Changelog failed for ${issue.key}:`,
+          error.message
+        );
+
+        return [{
+          key: issue.key,
+          changeSummary: `Changelog unavailable: ${error.message}`
+        }];
+      })
+    )
+  );
+
+  // Flatten the changelog arrays into one list.
+  const changelogChanges = changelogLists.flat();
+
+  // Compare the current issues with the previous briefing snapshot.
+  const previousByKey = new Map(
+    (previousBriefing?.issueSnapshot || []).map(
+      (issue) => [issue.key, issue]
+    )
+  );
+
+  const snapshotChanges = [];
+
+  for (const issue of issues) {
+    const previousIssue = previousByKey.get(issue.key);
+
+    if (!previousIssue) {
+      if (previousBriefing?.issueSnapshot) {
+        snapshotChanges.push({
+          key: issue.key,
+          at: issue.updated,
+          changeSummary: 'New issue found since the previous published briefing'
+        });
+      }
+
+      continue;
+    }
+
+    const differences = [];
+
+    for (const field of [
+      'status',
+      'priority',
+      'assignee',
+      'dueDate'
+    ]) {
+      const oldValue = previousIssue[field] ?? null;
+      const newValue = issue[field] ?? null;
+
+      if (oldValue !== newValue) {
+        differences.push(
+          `${field}: ${oldValue ?? 'empty'} → ${newValue ?? 'empty'}`
+        );
+      }
+    }
+
+    if (differences.length) {
+      snapshotChanges.push({
+        key: issue.key,
+        at: issue.updated,
+        changeSummary: differences.join('; ')
+      });
+    }
+  }
+
+  const changes = [
+    ...snapshotChanges,
+    ...changelogChanges
+  ].slice(0, 50);
+
+  console.log('[briefing] Evidence collected', {
+    milestone,
+    issueCount: issues.length,
+    pageCount: pages.length,
+    changeCount: changes.length
+  });
+
+  return {
+    milestone,
+    issues,
+    pages,
+    changes,
+    previousBriefing
+  };
+}
+
+export async function makeBriefing(milestone, sinceDays = 14) {
+  // Collect the evidence before building the decision briefing.
+  const evidence = await collectEvidence(milestone, sinceDays);
+
+  const briefing = buildDecisionBriefing({
+    ...evidence,
+    generatedAt: new Date()
+  });
+
+  return {
+    ...evidence,
+    briefing
+  };
+}
+
+export async function publishBriefing({
+  milestone,
+  spaceKey,
+  parentPageId,
+  sinceDays = 14
+}) {
+  if (!spaceKey || !String(spaceKey).trim()) {
+    throw new Error('A Confluence space key is required to publish.');
+  }
+
+  console.log('[briefing] Publishing started', {
+    milestone,
+    spaceKey
+  });
+
+  const result = await makeBriefing(milestone, sinceDays);
+
+  const title =
+    `Decision Briefing — ${milestone} — ${new Date().toISOString().slice(0, 10)}`;
+
+  const html = renderBriefingHtml(result.briefing);
+
+  const page = await createConfluencePage({
+    spaceKey,
+    title,
+    html,
+    parentPageId
+  });
+
+  const base = page._links?.base || '';
+  const pageUrl = page._links?.webui
+    ? `${base}${page._links.webui}`
+    : null;
+
+  result.briefing.pageId = page.id;
+  result.briefing.pageUrl = pageUrl;
+
+  await saveBriefing(
+    milestone,
+    result.briefing,
+    result.issues
+  );
+
+  console.log('[briefing] Publishing completed', {
+    milestone,
+    pageId: page.id,
+    pageUrl
+  });
+
+  return {
+    ...result.briefing,
+    pageId: page.id,
+    pageUrl,
+    title
+  };
+}
+
+export { renderBriefingHtml } from '../domain/render.js';
