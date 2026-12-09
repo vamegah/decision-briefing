@@ -57,9 +57,9 @@ test('red items dominate overall status and every expected approver gets an ambe
     pages: [{ title: 'Campaign approvals', text: 'Legal review pending', labels: [], url: 'https://example.atlassian.net/wiki/spaces/MKT/pages/1' }]
   });
   assert.equal(result.overall, 'RED');
-  assert.equal(result.sections.red.length, 1);
+  assert.equal(result.sections.red.total, 1);
   // One Amber item for Legal (text hint only) and one for Finance (no record).
-  assert.equal(result.sections.amber.length, 2);
+  assert.equal(result.sections.amber.total, 2);
   assert.equal(result.counts.amber, 2);
 });
 

@@ -36,7 +36,7 @@ import {
   getWorkItemGoals,
   pageIdFromAri
 } from './teamwork-graph.js';
-import { REMOTE_LINK_ISSUE_CAP, MENTION_KEY_CAP } from '../config.js';
+import { REMOTE_LINK_ISSUE_CAP, MENTION_KEY_CAP, MAX_POSSIBLE_MATCHES } from '../config.js';
 
 /** The real readers. Tests pass their own object with the same names. */
 export const defaultContext = Object.freeze({
@@ -155,7 +155,7 @@ function keysInText(text) {
  * @param {object} seed A seed from resolveSeed.
  * @param {{milestone?: string, cloudId?: string}} [options] `milestone` enables the text fallback; `cloudId` enables the Teamwork Graph.
  * @param {object} [ctx] Readers (see defaultContext).
- * @returns {Promise<{seed: object, issues: object[], pages: object[], goals: object[], evidenceLimitations: string[], sources: object}>}
+ * @returns {Promise<{seed: object, issues: object[], pages: object[], goals: object[], possibleMatches: object[], evidenceLimitations: string[], sources: object}>}
  */
 export async function discoverLinkedWork(seed, options = {}, ctx = defaultContext) {
   const issues = new Map();
@@ -164,13 +164,22 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
   const limitations = [];
   const sources = { link: 'not run', graph: 'not run', text: 'not run' };
 
-  /** Add an issue unless an earlier path already found it. */
-  const addIssue = (issue, source, via) => {
-    if (issue && !issues.has(issue.key)) issues.set(issue.key, { ...issue, discovery: { source, via } });
+  // Weak text-only hits go here when a real seed exists (see the text fallback below).
+  const textIssues = [];
+  const textPages = [];
+  /** Tell the briefing that a read was cut short (page limit). */
+  const report = (message) => limitations.push(message);
+  /**
+   * Add an issue unless an earlier path already found it.
+   * `distance` is how far the item is from the seed (0 = the seed, 1 = one hop, 3 = text match only).
+   * It is used to rank items, closest first.
+   */
+  const addIssue = (issue, source, via, distance) => {
+    if (issue && !issues.has(issue.key)) issues.set(issue.key, { ...issue, discovery: { source, via, distance } });
   };
   /** Add a page unless an earlier path already found it. */
-  const addPage = (page, source, via) => {
-    if (page && !pages.has(page.id)) pages.set(page.id, { ...page, discovery: { source, via } });
+  const addPage = (page, source, via, distance) => {
+    if (page && !pages.has(page.id)) pages.set(page.id, { ...page, discovery: { source, via, distance } });
   };
   /** Run a read; on failure record a limitation and return the fallback. */
   const safely = async (label, run, fallback) => {
@@ -185,10 +194,10 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
   // ---- 1. Explicit links ----
   sources.link = 'checked';
   if (seed.type === 'epic') {
-    addIssue(seed.issue, 'link', `Seed epic ${seed.key}`);
+    addIssue(seed.issue, 'link', `Seed epic ${seed.key}`, 0);
 
-    const children = await safely(`Children of ${seed.key}`, () => ctx.getEpicChildren(seed.key), []);
-    for (const child of children) addIssue(child, 'link', `Child of epic ${seed.key}`);
+    const children = await safely(`Children of ${seed.key}`, () => ctx.getEpicChildren(seed.key, { report }), []);
+    for (const child of children) addIssue(child, 'link', `Child of epic ${seed.key}`, 1);
 
     // One hop along issue links (blocks, relates, ...), for the seed and its children.
     const known = [seed.issue, ...children].filter(Boolean);
@@ -202,8 +211,8 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
         }
       }
     }
-    const linkedIssues = await safely('Linked issues', () => ctx.getIssuesByKeys([...linkedKeys.keys()]), []);
-    for (const linked of linkedIssues) addIssue(linked, 'link', linkedKeys.get(linked.key));
+    const linkedIssues = await safely('Linked issues', () => ctx.getIssuesByKeys([...linkedKeys.keys()], { report }), []);
+    for (const linked of linkedIssues) addIssue(linked, 'link', linkedKeys.get(linked.key), 2);
 
     // Jira remote links (smart links) that point at Confluence pages.
     const linkSources = known.slice(0, REMOTE_LINK_ISSUE_CAP);
@@ -216,20 +225,20 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
         const id = pageIdFromUrl(remote.url);
         if (!id || pages.has(id)) continue;
         const page = await safely(`Page ${id}`, () => ctx.getPage(id), null);
-        addPage(page, 'link', `Jira remote link on ${issue.key}`);
+        addPage(page, 'link', `Jira remote link on ${issue.key}`, 1);
       }
     }
 
     // Confluence pages that name one of the issue keys in their text.
     const mentionKeys = known.map((issue) => issue.key).slice(0, MENTION_KEY_CAP);
-    const mentions = await safely('Pages that mention issue keys', () => ctx.findPagesMentioningKeys(mentionKeys), []);
-    for (const { page, key } of mentions) addPage(page, 'link', `Page mentions ${key}`);
+    const mentions = await safely('Pages that mention issue keys', () => ctx.findPagesMentioningKeys(mentionKeys, { report }), []);
+    for (const { page, key } of mentions) addPage(page, 'link', `Page mentions ${key}`, 2);
   } else if (seed.type === 'page') {
-    addPage(seed.page, 'link', `Seed page "${seed.title}"`);
+    addPage(seed.page, 'link', `Seed page "${seed.title}"`, 0);
     // Issue keys written on the seed page.
-    const keys = keysInText(seed.page?.text || '');
-    const pageIssues = await safely('Issues named on the seed page', () => ctx.getIssuesByKeys(keys), []);
-    for (const issue of pageIssues) addIssue(issue, 'link', `Key ${issue.key} named on page "${seed.title}"`);
+    const keys = seed.page?.issueKeys || keysInText(seed.page?.text || '');
+    const pageIssues = await safely('Issues named on the seed page', () => ctx.getIssuesByKeys(keys, { report }), []);
+    for (const issue of pageIssues) addIssue(issue, 'link', `Key ${issue.key} named on page "${seed.title}"`, 1);
   }
 
   // ---- 2. Teamwork Graph (best effort, never fatal) ----
@@ -252,7 +261,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
         graphRows += 1;
         if (!id || pages.has(id)) continue;
         const page = await safely(`Page ${id}`, () => ctx.getPage(id), null);
-        addPage(page, 'graph', `Teamwork Graph: page linked from "${source.title}"`);
+        addPage(page, 'graph', `Teamwork Graph: page linked from "${source.title}"`, 1);
       }
     }
 
@@ -275,7 +284,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
         graphRows += 1;
         if (pages.has(id)) continue;
         const page = await safely(`Page ${id}`, () => ctx.getPage(id), null);
-        addPage(page, 'graph', `Teamwork Graph persisted query: page linked to ${seed.key}`);
+        addPage(page, 'graph', `Teamwork Graph persisted query: page linked to ${seed.key}`, 1);
       }
     }
 
@@ -288,20 +297,44 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
   }
 
   // ---- 3. Text search, labelled as the weakest evidence ----
+  // With a real seed (an epic or page) a text-only hit is only a POSSIBLE match: it is listed
+  // separately and is NOT counted in the Green/Amber/Red sections. With no seed, text is all we have.
   const phrase = options.milestone || seed.title;
+  const textIsWeak = seed.type !== 'text';
   if (phrase) {
     sources.text = 'checked';
-    const textIssues = await safely('Jira text search', () => ctx.searchJira(phrase), []);
-    for (const issue of textIssues) addIssue(issue, 'text', `Text match for "${phrase}"`);
-    const textPages = await safely('Confluence text search', () => ctx.searchConfluence(phrase), []);
-    for (const page of textPages) addPage(page, 'text', `Text match for "${phrase}"`);
+    const foundIssues = await safely('Jira text search', () => ctx.searchJira(phrase, { report }), []);
+    for (const issue of foundIssues) {
+      if (issues.has(issue.key)) continue;
+      const tagged = { ...issue, discovery: { source: 'text', via: `Text match for "${phrase}"`, distance: 3 } };
+      if (textIsWeak) textIssues.push(tagged);
+      else issues.set(issue.key, tagged);
+    }
+    const foundPages = await safely('Confluence text search', () => ctx.searchConfluence(phrase, { report }), []);
+    for (const page of foundPages) {
+      if (pages.has(page.id)) continue;
+      const tagged = { ...page, discovery: { source: 'text', via: `Text match for "${phrase}"`, distance: 3 } };
+      if (textIsWeak) textPages.push(tagged);
+      else pages.set(page.id, tagged);
+    }
   }
-
-  return {
+  const possibleMatches = [
+    ...textIssues.map((issue) => ({ type: 'issue', key: issue.key, title: issue.summary, url: issue.url, via: issue.discovery.via })),
+    ...textPages.map((page) => ({ type: 'page', key: page.id, title: page.title, url: page.url, via: page.discovery.via }))
+  ];
+  if (possibleMatches.length > MAX_POSSIBLE_MATCHES) {
+    limitations.push(`${possibleMatches.length - MAX_POSSIBLE_MATCHES} more possible matches (text-only hits) are not listed.`);
+  }
+  // A page body is never kept in full. Tell the reader when only an excerpt was used.
+  const shortened = [...pages.values()].filter((page) => page.truncated).length;
+  if (shortened) {
+    limitations.push(`${shortened} Confluence page(s) were longer than the excerpt limit; only a bounded excerpt of each was read. Approval decisions use page labels first.`);
+  }  return {
     seed,
     issues: [...issues.values()],
     pages: [...pages.values()],
     goals,
+    possibleMatches: possibleMatches.slice(0, MAX_POSSIBLE_MATCHES),
     evidenceLimitations: limitations,
     sources
   };

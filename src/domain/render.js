@@ -1,4 +1,21 @@
 /**
+ * Render a briefing as Confluence "storage format" (XHTML plus Confluence macros).
+ *
+ * The page layout, top to bottom:
+ *   1. Title, overall status lozenge and the generated date
+ *   2. Executive summary (one-sentence verdict and the top three decisions)
+ *   3. Changed since last briefing
+ *   4. GREEN / AMBER / RED sections (ranked, capped, overflow inside an "expand" macro)
+ *   5. Possible matches, Sources (numbered) and Evidence limits
+ *
+ * SECURITY: text from Jira and Confluence is untrusted. Every piece of it goes through
+ * escapeHtml, and links only allow http(s) URLs. The macro names and colours are fixed strings
+ * written in this file, never taken from source data.
+ *
+ * LENGTH: the result is kept under MAX_PAGE_CHARS (see shrinkToFit).
+ */
+import { MAX_PAGE_CHARS } from '../config.js';
+/**
  * Escape characters that are special in HTML so source text cannot inject markup.
  * @param {string} [value] Raw text.
  * @returns {string} Escaped text.
@@ -6,36 +23,167 @@
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
-
 /**
- * Render one coloured section (heading plus list of cited items).
- * @param {string} title Section heading.
- * @param {object[]} items Briefing items.
- * @param {string} color CSS colour for the heading.
- * @returns {string} HTML.
+ * Return the URL only when it is a plain http(s) link, otherwise null (blocks `javascript:` links).
+ * @param {string|null} url Raw URL.
+ * @returns {string|null}
  */
-function renderSection(title, items, color) {
-  const rows = items.length ? items.map((item) => `<li><strong>${escapeHtml(item.title)}</strong><br/>${escapeHtml(item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/><em>Owner:</em> ${escapeHtml(item.owner)}${item.dueDate ? ` · <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''}${item.url ? `<br/><a href="${escapeHtml(item.url)}">Open source (${escapeHtml(item.sourceType)})</a>` : ''}</li>`).join('') : '<li>No verified items found.</li>';
-  return `<h2><span style="color:${color}">${title}</span></h2><ul>${rows}</ul>`;
+function safeUrl(url) {
+  return /^https?:\/\//i.test(String(url || '')) ? String(url) : null;
 }
-
+/** Longest item title written to the page. Longer text is cut with an ellipsis so one huge summary cannot fill the page. */
+const TITLE_CHARS = 200;
 /**
- * Render a briefing as Confluence storage-format HTML.
+ * Cut text to TITLE_CHARS characters.
+ * @param {string} [value] Raw text.
+ * @returns {string}
+ */
+function clip(value = '') {
+  const text = String(value);
+  return text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS)}...` : text;
+}
+/** Lozenge colours for each status (Confluence status macro colour names). */
+const LOZENGE_COLOUR = { GREEN: 'Green', AMBER: 'Yellow', RED: 'Red' };
+/**
+ * A Confluence status lozenge (the small coloured label).
+ * @param {string} status "GREEN", "AMBER" or "RED".
+ * @param {string} [text] Text shown in the lozenge; defaults to the status.
+ * @returns {string} Storage-format macro.
+ */
+function lozenge(status, text = status) {
+  const colour = LOZENGE_COLOUR[status] || 'Grey';
+  return `<ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">${colour}</ac:parameter><ac:parameter ac:name="title">${escapeHtml(text)}</ac:parameter></ac:structured-macro>`;
+}
+/**
+ * Wrap content in a Confluence panel macro.
+ * @param {string} title Panel title (escaped here).
+ * @param {string} colour Border colour such as "#c53030". Must be a fixed value from this file.
+ * @param {string} body Already-escaped storage-format body.
+ * @returns {string}
+ */
+function panel(title, colour, body) {
+  return `<ac:structured-macro ac:name="panel"><ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter><ac:parameter ac:name="borderColor">${colour}</ac:parameter><ac:rich-text-body>${body}</ac:rich-text-body></ac:structured-macro>`;
+}
+/**
+ * Wrap content in a collapsed "expand" macro (the "Show more" arrow).
+ * @param {string} title Title shown on the arrow (escaped here).
+ * @param {string} body Already-escaped storage-format body.
+ * @returns {string}
+ */
+function expand(title, body) {
+  return `<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter><ac:rich-text-body>${body}</ac:rich-text-body></ac:structured-macro>`;
+}
+/**
+ * Render "[n]" for a citation number.
+ * @param {number|null} n Citation number.
+ * @returns {string}
+ */
+function mark(n) {
+  return n ? `[${n}]` : '';
+}
+/**
+ * Render one fully shown item.
+ * @param {object} item Briefing item.
+ * @returns {string} A list item.
+ */
+function renderItem(item) {
+  const link = safeUrl(item.url);
+  const source = link ? `<a href="${escapeHtml(link)}">${escapeHtml(item.sourceType)} source</a>` : `${escapeHtml(item.sourceType)} (no link available)`;
+  return `<li><strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/><em>Owner:</em> ${escapeHtml(item.owner)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
+}
+/**
+ * Render one section: heading, count lozenge, the visible items and the compact overflow.
+ * @param {string} heading Section heading text.
+ * @param {"GREEN"|"AMBER"|"RED"} status Section status.
+ * @param {string} colour Panel border colour.
+ * @param {{total: number, items: object[], more: number, overflow: object[]}} section Section from the briefing.
+ * @param {boolean} withOverflow False drops the overflow list (used when the page is too long).
+ * @returns {string}
+ */
+function renderSection(heading, status, colour, section, withOverflow) {
+  const rows = section.items.length ? `<ul>${section.items.map(renderItem).join('')}</ul>` : '<p>No verified items found.</p>';
+  let more = '';
+  if (section.more) {
+    const listed = withOverflow ? section.overflow : [];
+    const list = listed.length ? `<ul>${listed.map((item) => `<li>${mark(item.citation)} ${escapeHtml(clip(item.title))} (${escapeHtml(clip(item.status))})</li>`).join('')}</ul>` : '';
+    const note = section.more > listed.length ? `<p>${section.more - listed.length} more not listed.</p>` : '';
+    more = expand(`Show ${section.more} more`, `${list}${note}`);
+  }
+  return `<h2>${escapeHtml(heading)} ${lozenge(status, String(section.total))}</h2>${panel(heading, colour, rows + more)}`;
+}
+/**
+ * Render the "Changed since last briefing" section.
+ * @param {object} changedSince The changedSince part of the briefing.
+ * @returns {string}
+ */
+function renderChanged(changedSince) {
+  const rows = changedSince.items.length
+    ? `<ul>${changedSince.items.map((item) => `<li>${escapeHtml(item.text)} ${mark(item.citation)}</li>`).join('')}</ul>`
+    : '<p>No verified changes found.</p>';
+  const more = changedSince.more ? `<p>${changedSince.more} more change(s) not listed.</p>` : '';
+  return `<h2>Changed since last briefing</h2><p>${escapeHtml(changedSince.summary)}</p>${rows}${more}`;
+}
+/**
+ * Build the whole page from the briefing.
+ * @param {object} briefing Briefing from buildDecisionBriefing.
+ * @param {{overflow: boolean, maxSources: number}} options What to include.
+ * @returns {string} Storage-format HTML.
+ */
+function build(briefing, { overflow, maxSources }) {
+  const { summary } = briefing;
+  const decisions = summary.topDecisions.length
+    ? `<ol>${summary.topDecisions.map((item) => `<li>${escapeHtml(clip(item.decision))} ${mark(item.citation)}: ${escapeHtml(clip(item.why))} (owner: ${escapeHtml(item.owner)})</li>`).join('')}</ol>`
+    : '<p>No immediate decisions identified by the current rules.</p>';
+  const sources = briefing.citations.slice(0, maxSources).map((citation) => {
+    const link = safeUrl(citation.url);
+    const name = link ? `<a href="${escapeHtml(link)}">${escapeHtml(clip(citation.title))}</a>` : escapeHtml(clip(citation.title));
+    return `<li>${name} (${escapeHtml(citation.sourceType)}; found by: ${escapeHtml(citation.via)})</li>`;
+  }).join('');
+  const hiddenSources = briefing.citations.length - Math.min(briefing.citations.length, maxSources);
+  const limits = [...briefing.evidenceLimitations];
+  if (!overflow) limits.push('The page was shortened to fit the length limit: compact overflow lists were removed.');
+  if (hiddenSources) limits.push(`The Sources list was shortened: ${hiddenSources} source(s) are not listed.`);
+  const matches = briefing.possibleMatches.length
+    ? `<h2>Possible matches (not counted above)</h2><p>These were found by text search only. Check them before relying on them.</p><ul>${briefing.possibleMatches.map((match) => {
+      const link = safeUrl(match.url);
+      return `<li>${link ? `<a href="${escapeHtml(link)}">${escapeHtml(match.title)}</a>` : escapeHtml(match.title)} (${escapeHtml(match.key)})</li>`;
+    }).join('')}</ul>`
+    : '';
+  return [
+    `<h1>Decision Briefing: ${escapeHtml(briefing.milestone)}</h1>`,
+    `<p>${lozenge(briefing.overall)} <strong>Generated:</strong> ${escapeHtml(briefing.generatedAt)}</p>`,
+    `<ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Executive summary</ac:parameter><ac:rich-text-body><p><strong>${escapeHtml(summary.verdict)}</strong></p>${decisions}</ac:rich-text-body></ac:structured-macro>`,
+    renderChanged(briefing.changedSince),
+    renderSection('RED — DECISION NEEDED', 'RED', '#c53030', briefing.sections.red, overflow),
+    renderSection('AMBER — WATCH', 'AMBER', '#b7791f', briefing.sections.amber, overflow),
+    renderSection('GREEN — READY', 'GREEN', '#16803c', briefing.sections.green, overflow),
+    matches,
+    `<h2>Sources</h2><ol>${sources}</ol>`,
+    '<h2>Evidence limits</h2>',
+    limits.length ? `<ul>${limits.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p>No additional evidence limitations were detected.</p>',
+    '<p><em>Generated by Decision Briefing Agent. Statuses are evidence-based signals and do not replace formal approval processes.</em></p>'
+  ].join('\n');
+}
+/**
+ * Render a briefing as Confluence storage-format HTML, no longer than MAX_PAGE_CHARS.
+ *
+ * shrinkToFit: first try the full page. If it is too long, drop the compact overflow lists.
+ * If it is still too long, cut the Sources list until it fits. Every cut is stated in the
+ * "Evidence limits" section of the page.
+ *
  * @param {object} briefing Briefing from buildDecisionBriefing.
  * @returns {string} HTML for the page body.
  */
 export function renderBriefingHtml(briefing) {
-  return [
-    `<h1>Decision Briefing: ${escapeHtml(briefing.milestone)}</h1>`,
-    `<p><strong>Overall status:</strong> ${escapeHtml(briefing.overall)} · <strong>Generated:</strong> ${escapeHtml(briefing.generatedAt)}</p>`,
-    `<p>${escapeHtml(briefing.changeSummary)}</p>`,
-    renderSection('GREEN — READY', briefing.sections.green, '#16803c'),
-    renderSection('AMBER — WATCH', briefing.sections.amber, '#b7791f'),
-    renderSection('RED — DECISION NEEDED', briefing.sections.red, '#c53030'),
-    '<h2>Recommended decisions / actions</h2>',
-    briefing.decisions.length ? `<ol>${briefing.decisions.map((item) => `<li>${escapeHtml(item.decision)} — owner: ${escapeHtml(item.owner)}</li>`).join('')}</ol>` : '<p>No immediate red decisions identified by the current rules.</p>',
-    '<h2>Evidence limitations</h2>',
-    briefing.evidenceLimitations.length ? `<ul>${briefing.evidenceLimitations.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : '<p>No additional evidence limitations were detected.</p>',
-    '<p><em>Generated by Decision Briefing Agent. Statuses are evidence-based signals and do not replace formal approval processes.</em></p>'
-  ].join('\n');
+  let html = build(briefing, { overflow: true, maxSources: Infinity });
+  if (html.length <= MAX_PAGE_CHARS) return html;
+  html = build(briefing, { overflow: false, maxSources: Infinity });
+  if (html.length <= MAX_PAGE_CHARS) return html;
+  // Remove sources in steps of 10% until the page fits (or only the first few remain).
+  let keep = briefing.citations.length;
+  while (html.length > MAX_PAGE_CHARS && keep > 3) {
+    keep = Math.max(3, Math.floor(keep * 0.9));
+    html = build(briefing, { overflow: false, maxSources: keep });
+  }
+  return html;
 }

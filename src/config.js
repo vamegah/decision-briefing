@@ -39,20 +39,36 @@ export const AT_RISK_DUE_DAYS = 3;
 /** An open issue not updated for this many days is flagged as "stale". */
 export const STALE_DAYS = 14;
 
-/** Maximum number of items shown in each Green, Amber or Red section. */
-export const MAX_ITEMS_PER_SECTION = 25;
+/** Maximum number of items shown in full in each Green, Amber or Red section. The rest are counted and listed compactly. */
+export const MAX_ITEMS_PER_SECTION = 10;
 
 /** Maximum characters in the generated Confluence page body. */
-export const MAX_PAGE_CHARS = 200000;
+export const MAX_PAGE_CHARS = 30000;
 
 /** Maximum number of saved briefing snapshots kept per milestone. */
 export const MAX_SNAPSHOTS = 10;
 
-/** Maximum number of Jira issues fetched in one search (page cap). */
-export const JIRA_PAGE_CAP = 100;
+/** Jira issues requested per search call (Jira's default page size). */
+export const JIRA_PAGE_SIZE = 50;
+/** Maximum number of Jira search PAGES followed for one query (so 10 x 50 = 500 issues). Hitting it is reported. */
+export const JIRA_PAGE_CAP = 10;
 
-/** Maximum number of Confluence pages fetched in one search (page cap). */
-export const CONFLUENCE_PAGE_CAP = 25;
+/** Confluence pages requested per search call. */
+export const CONFLUENCE_PAGE_SIZE = 25;
+/** Maximum number of Confluence search PAGES followed for one query (so 4 x 25 = 100 pages). Hitting it is reported. */
+export const CONFLUENCE_PAGE_CAP = 4;
+/** Maximum issue keys remembered from one Confluence page body. */
+export const PAGE_KEY_CAP = 50;
+/** Maximum compact "overflow" entries listed in the expand macro of one section. */
+export const MAX_OVERFLOW_ITEMS = 40;
+/** Maximum "possible match" items (weak text-only hits) listed in a briefing. */
+export const MAX_POSSIBLE_MATCHES = 10;
+/** Maximum issues whose changelog is read per run (each is one API call). */
+export const CHANGELOG_ISSUE_CAP = 15;
+/** Maximum changelog entries kept per issue. */
+export const CHANGELOG_ENTRY_CAP = 5;
+/** How many times a page update is retried after a version conflict (HTTP 409). */
+export const PAGE_UPDATE_RETRIES = 1;
 
 /** Maximum characters of page text kept as an excerpt for each Confluence page. */
 export const EXCERPT_CHARS = 600;
