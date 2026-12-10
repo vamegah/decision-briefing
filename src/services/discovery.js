@@ -36,7 +36,7 @@ import {
   getWorkItemGoals,
   pageIdFromAri
 } from './teamwork-graph.js';
-import { REMOTE_LINK_ISSUE_CAP, MENTION_KEY_CAP, MAX_POSSIBLE_MATCHES } from '../config.js';
+import { BRIEFING_TITLE_PREFIX, REMOTE_LINK_ISSUE_CAP, MENTION_KEY_CAP, MAX_POSSIBLE_MATCHES } from '../config.js';
 
 /** The real readers. Tests pass their own object with the same names. */
 export const defaultContext = Object.freeze({
@@ -82,6 +82,17 @@ function slug(text) {
  * @param {object} [ctx] Readers (see defaultContext).
  * @returns {Promise<{seed: object}|{needsInput: 'seed', candidates: object[]}>}
  */
+/**
+ * True for a briefing page this app published (its title starts with BRIEFING_TITLE_PREFIX).
+ * Such a page is output, not evidence, so discovery never uses it as a seed or a source.
+ * A page chosen explicitly by its id (seedKey) is still allowed: that is the user's choice.
+ * @param {{title?: string}} page Normalized page.
+ * @returns {boolean}
+ */
+export function isBriefingPage(page) {
+  return String(page?.title || '').trim().toLowerCase().startsWith(BRIEFING_TITLE_PREFIX.toLowerCase());
+}
+
 export async function resolveSeed(milestone, seedKey, ctx = defaultContext) {
   const key = String(seedKey || '').trim();
 
@@ -108,7 +119,7 @@ export async function resolveSeed(milestone, seedKey, ctx = defaultContext) {
     };
   }
 
-  const pages = await ctx.findPagesByTitle(milestone);
+  const pages = (await ctx.findPagesByTitle(milestone)).filter((page) => !isBriefingPage(page));
   const exactPages = pages.filter((page) => String(page.title).trim().toLowerCase() === wanted);
   const pagePick = pages.length === 1 ? pages[0] : exactPages.length === 1 ? exactPages[0] : null;
   if (pagePick) {
@@ -179,7 +190,8 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
   };
   /** Add a page unless an earlier path already found it. */
   const addPage = (page, source, via, distance) => {
-    if (page && !pages.has(page.id)) pages.set(page.id, { ...page, discovery: { source, via, distance } });
+    // The app's own briefing pages are output, not evidence (see isBriefingPage).
+    if (page && !pages.has(page.id) && !isBriefingPage(page)) pages.set(page.id, { ...page, discovery: { source, via, distance } });
   };
   /** Run a read; on failure record a limitation and return the fallback. */
   const safely = async (label, run, fallback) => {
@@ -257,7 +269,8 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
       const result = await ctx.getLinkedConfluencePages(`ari:cloud:confluence:${cloudId}:page/${source.id}`);
       if (!result.ok) { graphFailures.push(result.error); continue; }
       for (const node of result.data || []) {
-        const id = pageIdFromAri(node.id);
+        // `id` is normally the page ARI; `pageId` is the plain id the schema also offers.
+        const id = pageIdFromAri(node.id) || (/^\d+$/.test(String(node.pageId || '')) ? String(node.pageId) : null);
         graphRows += 1;
         if (!id || pages.has(id)) continue;
         const page = await safely(`Page ${id}`, () => ctx.getPage(id), null);
@@ -272,7 +285,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
       if (!goalResult.ok) graphFailures.push(goalResult.error);
       for (const goal of goalResult.data || []) {
         graphRows += 1;
-        goals.push({ id: goal.id || null, name: goal.name || null, discovery: { source: 'graph', via: `Teamwork Graph: goal linked to ${seed.key}` } });
+        goals.push({ id: goal.id || null, key: goal.key || null, name: goal.name || null, url: goal.url || null, discovery: { source: 'graph', via: `Teamwork Graph: goal linked to ${seed.key}` } });
       }
 
       // Optional persisted query: Confluence pages linked to the epic (needs manual registration).
@@ -312,7 +325,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
     }
     const foundPages = await safely('Confluence text search', () => ctx.searchConfluence(phrase, { report }), []);
     for (const page of foundPages) {
-      if (pages.has(page.id)) continue;
+      if (pages.has(page.id) || isBriefingPage(page)) continue;
       const tagged = { ...page, discovery: { source: 'text', via: `Text match for "${phrase}"`, distance: 3 } };
       if (textIsWeak) textPages.push(tagged);
       else pages.set(page.id, tagged);

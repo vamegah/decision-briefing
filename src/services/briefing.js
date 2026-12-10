@@ -14,7 +14,7 @@ import {
 } from '../storage/history.js';
 import { renderBriefingHtml } from '../domain/render.js';
 import { resolveSeed, discoverLinkedWork } from './discovery.js';
-import { CHANGELOG_ISSUE_CAP, PUBLISH_MODE } from '../config.js';
+import { BRIEFING_TITLE_PREFIX, CHANGELOG_ISSUE_CAP, PUBLISH_MODE } from '../config.js';
 /**
  * The real readers and writers. Tests pass their own object with the same names
  * (see the `deps` parameter of the functions below), so no Forge call is needed to test them.
@@ -150,9 +150,9 @@ export async function makeBriefing(milestone, sinceDays, options = {}, deps = de
  */
 export function briefingTitle(milestone, mode, now) {
   if (mode === 'new') {
-    return `Decision Briefing: ${milestone} (${now.toISOString().slice(0, 16).replace('T', ' ')} UTC)`;
+    return `${BRIEFING_TITLE_PREFIX} ${milestone} (${now.toISOString().slice(0, 16).replace('T', ' ')} UTC)`;
   }
-  return `Decision Briefing: ${milestone}`;
+  return `${BRIEFING_TITLE_PREFIX} ${milestone}`;
 }
 /**
  * Build a briefing, write it to Confluence and save a snapshot for the next comparison.

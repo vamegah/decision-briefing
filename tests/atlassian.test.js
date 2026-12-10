@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import api from '@forge/api';
-import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, updateConfluencePage, createConfluencePage, getSpaceId, pageWebUrl, getIssueChangelog } from '../src/services/atlassian.js';
+import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, findPagesByTitle, findPagesMentioningKeys, updateConfluencePage, createConfluencePage, getSpaceId, pageWebUrl, getIssueChangelog } from '../src/services/atlassian.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { EXCERPT_CHARS, JIRA_PAGE_SIZE, JIRA_PAGE_CAP } from '../src/config.js';
 import { routePath } from './helpers/forge-route.js';
@@ -221,4 +221,24 @@ test('no code calls the removed Confluence v1 content endpoints (only CQL search
       assert.ok(use.startsWith('/wiki/rest/api/content/search'), `${name} calls a removed v1 endpoint: ${use}`);
     }
   }
+});
+
+test('Confluence searches send CQL without a status field (Confluence rejects it with 400)', async () => {
+  // Seen live 2026-12-10: "No field exists with the name: 'status'" on every search.
+  const cqls = [];
+  const confluence = (path) => {
+    cqls.push(new URL(`https://x${path}`).searchParams.get('cql'));
+    return reply(200, { results: [], _links: {} });
+  };
+  await withFakeApi({ confluence }, async () => {
+    await searchConfluence('Q1 launch');
+    await findPagesByTitle('Q1 launch');
+    await findPagesMentioningKeys(['MKT-1', 'MKT-2']);
+  });
+  assert.equal(cqls.length, 3);
+  for (const cql of cqls) {
+    assert.match(cql, /^type = page AND /);
+    assert.doesNotMatch(cql, /\bstatus\s*[=!~]/, cql);
+  }
+  assert.match(cqls[2], /text ~ "MKT-1" OR text ~ "MKT-2"/);
 });

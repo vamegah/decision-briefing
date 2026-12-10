@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveSeed, discoverLinkedWork } from '../src/services/discovery.js';
+import { resolveSeed, discoverLinkedWork, isBriefingPage } from '../src/services/discovery.js';
+import { briefingTitle } from '../src/services/briefing.js';
 
 const issue = (key, extra = {}) => ({ id: key.replace(/\D/g, ''), key, summary: `Summary ${key}`, status: 'In Progress', statusCategory: 'indeterminate', issueLinks: [], ...extra });
 const page = (id, title, extra = {}) => ({ id, title, labels: [], text: '', ...extra });
@@ -117,4 +118,33 @@ test('a page that was longer than the excerpt limit is reported in evidenceLimit
   const seed = { type: 'page', id: 'page:5', pageId: '5', title: 'Plan', page: page('5', 'Plan', { truncated: true, issueKeys: [] }) };
   const result = await discoverLinkedWork(seed, {}, makeCtx());
   assert.ok(result.evidenceLimitations.some((line) => /excerpt limit/.test(line)));
+});
+
+test('the app never uses its own published briefing page as a seed or as evidence', async () => {
+  // Seen live 2026-12-10 once search worked: the briefing names the epic's keys, so the
+  // mention and text searches found it. It must not cite itself or show as "changed".
+  const own = page('7569410', briefingTitle('Q1 campaign launch', 'update', new Date()), { text: 'MKT-1' });
+  const stamped = page('7569411', briefingTitle('Q1 campaign launch', 'new', new Date()), { text: 'MKT-1' });
+  const plan = page('501', 'Q1 campaign launch plan', { text: 'Plan for MKT-1' });
+  assert.equal(isBriefingPage(own), true);
+  assert.equal(isBriefingPage(stamped), true);
+  assert.equal(isBriefingPage(plan), false);
+
+  // As a seed: the title search finds the briefing and the plan; only the plan is used.
+  const seedCtx = makeCtx({ findPagesByTitle: async () => [own, plan] });
+  assert.equal((await resolveSeed('Q1 campaign launch', undefined, seedCtx)).seed.id, 'page:501');
+
+  // As evidence: mention search and text search both return it; it is left out.
+  const epic = issue('MKT-1', { issueType: 'Epic', summary: 'Q1 campaign launch' });
+  const ctx = makeCtx({
+    // The real reader returns { page, key } pairs.
+    findPagesMentioningKeys: async () => [{ page: own, key: 'MKT-1' }, { page: plan, key: 'MKT-1' }],
+    searchConfluence: async () => [stamped],
+    getIssue: async () => epic
+  });
+  const found = await discoverLinkedWork({ type: 'epic', id: 'epic:MKT-1', key: 'MKT-1', issue: epic, title: epic.summary }, { milestone: 'Q1 campaign launch' }, ctx);
+  const ids = [...found.pages.map((item) => item.id), ...found.possibleMatches.map((item) => item.key)];
+  assert.ok(ids.includes('501'), 'the plan page is found');
+  assert.equal(ids.includes('7569410'), false, 'the published briefing is not evidence');
+  assert.equal(ids.includes('7569411'), false, 'a time-stamped briefing is not evidence either');
 });
