@@ -56,25 +56,23 @@ function lozenge(status, text = status) {
   return `<ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">${colour}</ac:parameter><ac:parameter ac:name="title">${escapeHtml(text)}</ac:parameter></ac:structured-macro>`;
 }
 /**
- * Panel colours for each section: a strong title bar and border, a light tint behind the items.
- * Fixed values from this file only (never from source text).
+ * The Confluence macro that draws each section as a coloured panel. Confluence Cloud shows these
+ * as its own coloured panels: "warning" is red, "note" is yellow, "tip" is green. (The generic
+ * "panel" macro with bgColor/titleBGColor was used first, but the Cloud editor dropped those
+ * colours on the published page, 2026-12-10.)
  */
-const PANEL_COLOURS = {
-  RED: { border: '#c53030', title: '#c53030', titleText: '#ffffff', background: '#fff5f5' },
-  AMBER: { border: '#b7791f', title: '#f6ad55', titleText: '#1a202c', background: '#fffaf0' },
-  GREEN: { border: '#16803c', title: '#16803c', titleText: '#ffffff', background: '#f0fff4' }
-};
+const SECTION_MACRO = { RED: 'warning', AMBER: 'note', GREEN: 'tip' };
+/** Heading text colour for each section (fixed values, never from source text). */
+const HEADING_COLOUR = { RED: '#ae2e24', AMBER: '#a54800', GREEN: '#216e4e' };
 /**
- * Wrap content in a Confluence panel macro, tinted for the section's status.
+ * Wrap a section in its coloured Confluence panel.
  * @param {string} title Panel title (escaped here).
- * @param {"GREEN"|"AMBER"|"RED"} status Section status; picks the colours from PANEL_COLOURS.
+ * @param {"GREEN"|"AMBER"|"RED"} status Section status; picks the macro from SECTION_MACRO.
  * @param {string} body Already-escaped storage-format body.
  * @returns {string}
  */
 function panel(title, status, body) {
-  const colours = PANEL_COLOURS[status];
-  const parameter = (name, value) => `<ac:parameter ac:name="${name}">${value}</ac:parameter>`;
-  return `<ac:structured-macro ac:name="panel">${parameter('title', escapeHtml(title))}${parameter('borderColor', colours.border)}${parameter('titleBGColor', colours.title)}${parameter('titleColor', colours.titleText)}${parameter('bgColor', colours.background)}<ac:rich-text-body>${body}</ac:rich-text-body></ac:structured-macro>`;
+  return `<ac:structured-macro ac:name="${SECTION_MACRO[status]}"><ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter><ac:rich-text-body>${body}</ac:rich-text-body></ac:structured-macro>`;
 }
 /**
  * Wrap content in a collapsed "expand" macro (the "Show more" arrow).
@@ -137,7 +135,7 @@ function renderSection(heading, status, section, withOverflow) {
     const note = section.more > listed.length ? `<p>${section.more - listed.length} more not listed.</p>` : '';
     more = expand(`Show ${section.more} more`, `${list}${note}`);
   }
-  return `<h2>${escapeHtml(heading)} ${lozenge(status, String(section.total))}</h2>${panel(heading, status, rows + more)}`;
+  return `<h2><span style="color: ${HEADING_COLOUR[status]};">${escapeHtml(heading)}</span> ${lozenge(status, String(section.total))}</h2>${panel(heading, status, rows + more)}`;
 }
 /**
  * Render the "Changed since last briefing" section.
