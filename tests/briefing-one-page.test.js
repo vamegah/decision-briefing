@@ -50,11 +50,11 @@ test('changelog entries become plain sentences with who, from, to and date', () 
 test('snapshot diffs report issue, approval and page-version changes', () => {
   const previous = {
     generatedAt: '2026-11-20T00:00:00.000Z',
-    issueSnapshot: [{ key: 'MKT-1', status: 'To Do', assignee: 'Dana', dueDate: null, priority: 'High' }],
+    issueSnapshot: [{ key: 'MKT-1', status: 'To Do', assigneeId: 'acc-dana', dueDate: null, priority: 'High' }],
     approvals: [{ team: 'legal', state: 'pending' }],
     pages: [{ id: '501', version: 2 }]
   };
-  const issues = [{ key: 'MKT-1', status: 'Done', assignee: 'Dana', dueDate: null, priority: 'High' }, { key: 'MKT-2', status: 'To Do' }];
+  const issues = [{ key: 'MKT-1', status: 'Done', assignee: 'Dana', assigneeId: 'acc-dana', dueDate: null, priority: 'High' }, { key: 'MKT-2', status: 'To Do' }];
   const approvals = [{ team: 'legal', state: 'approved', evidence: { observedAt: '2026-11-29T10:00:00Z' } }];
   const pages = [{ id: '501', title: 'Copy', version: 3 }];
   const text = diffSnapshots(previous, { issues, approvals, pages }).map((change) => `${change.key}: ${change.changeSummary}`).join('\n');
@@ -141,4 +141,17 @@ test('a briefing for a user who sees less never names what only the publisher co
   // Only the count of missing items is available, for the evidence limits.
   assert.equal(countMissingFromSnapshot(previous, issues), 1);
   assert.equal(countMissingFromSnapshot(null, issues), 0);
+});
+
+test('a reassignment is found by account id and shows only the current name', () => {
+  const previous = { generatedAt: '2026-11-20T00:00:00.000Z', issueSnapshot: [{ key: 'MKT-1', status: 'To Do', assigneeId: 'acc-dana' }] };
+  const moved = diffSnapshots(previous, { issues: [{ key: 'MKT-1', status: 'To Do', assignee: 'Lee', assigneeId: 'acc-lee' }] });
+  assert.equal(moved.length, 1);
+  assert.match(moved[0].changeSummary, /^Reassigned to Lee since/);
+  // The same person under a new display name is not a reassignment.
+  const renamed = diffSnapshots(previous, { issues: [{ key: 'MKT-1', status: 'To Do', assignee: 'Dana R.', assigneeId: 'acc-dana' }] });
+  assert.deepEqual(renamed, []);
+  // An old snapshot that still holds a name is compared by name until it expires.
+  const legacy = { generatedAt: '2026-11-20T00:00:00.000Z', issueSnapshot: [{ key: 'MKT-1', status: 'To Do', assignee: 'Dana' }] };
+  assert.match(diffSnapshots(legacy, { issues: [{ key: 'MKT-1', status: 'To Do', assignee: 'Lee', assigneeId: 'acc-lee' }] })[0].changeSummary, /Reassigned to Lee/);
 });

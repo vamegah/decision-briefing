@@ -34,7 +34,7 @@ function rawIssue(key, summary, { type = 'Task', status = 'To Do', category = 'n
       summary,
       status: { name: status, statusCategory: { key: category } },
       priority: { name: 'High' },
-      assignee: { displayName: 'Dana' },
+      assignee: { displayName: 'Dana', accountId: 'acc-dana' },
       duedate: due,
       labels: [],
       issuetype: { name: type },
@@ -303,6 +303,8 @@ test('generate-briefing creates the page once, then updates the same page and co
     assert.match(String(first.pageUrl), new RegExp(`/pages/${createdId}$`));
     // The briefing is saved under the canonical milestone id.
     assert.ok([...store.keys()].some((key) => key.includes('epic:MKT-1')), 'a snapshot is stored for epic:MKT-1');
+    // App storage keeps no display names (the Developer Console personal-data answer is "No").
+    for (const value of store.values()) assert.doesNotMatch(JSON.stringify(value), /Dana|Lee/);
 
     // Second run: the same page is updated in place, no second page is created.
     const second = await generateBriefing({ milestone: 'Q1 campaign launch (renamed)', seedKey: 'MKT-1', spaceKey: 'LD' });
