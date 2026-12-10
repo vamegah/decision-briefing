@@ -85,7 +85,7 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 - Approval evidence comes from Confluence labels (see the label convention above). Page text is only a hint and never turns an item Green.
 - Briefing history is append-only per canonical milestone id, keeps the newest `MAX_SNAPSHOTS` snapshots, and each snapshot expires after `SNAPSHOT_RETENTION_DAYS` (365) days. It is not an audit log.
 - Jira and Confluence searches follow pagination only up to `JIRA_PAGE_CAP` and `CONFLUENCE_PAGE_CAP` pages. When a cap is hit, the briefing says so under evidence limits.
-- Page creation uses the Confluence storage-format endpoint. The Forge app must be installed with create-page permission in the target space.
+- Page reads, creation and updates use the Confluence v2 pages API (`/wiki/api/v2/pages`): Atlassian removed the v1 `/wiki/rest/api/content/{id}` endpoints for app tokens (they answer 410). CQL search still uses v1, which is supported. The signed-in user needs create-page permission in the target space. Pages read through v2 carry no editor name, only the version and time.
 
 ## Security notes
 
@@ -102,10 +102,12 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 | Scope | Why |
 | --- | --- |
 | `read:jira-work` | Search issues (`/rest/api/3/search/jql`), read one issue with its changelog, read remote links |
-| `read:confluence-content.all` | Read pages with labels, version and body excerpt, and the page version before an update |
+| `read:confluence-content.all` | CQL content search results with labels, version and a body excerpt (`/wiki/rest/api/content/search`) |
 | `read:confluence-space.summary` | Pages are read with `expand=space` and created by space key. Confluence documents the content scopes as not a substitute for this one |
 | `search:confluence` | CQL content search for title, mention and text discovery |
-| `write:confluence-content` | Create and update the briefing page |
+| `read:page:confluence` | Read one page by id (`GET /wiki/api/v2/pages/{id}`) and its version before an update |
+| `write:page:confluence` | Create and update the briefing page (`POST` and `PUT /wiki/api/v2/pages`) |
+| `read:space:confluence` | Look up the space id from the space key the user gives (`GET /wiki/api/v2/spaces?keys=`) |
 | `storage:app` | Briefing history in Forge Key-Value Storage |
 | `read:graph:issue:jira` | Teamwork Graph: Jira work item to goals |
 | `read:graph:goal:atlassian` | Teamwork Graph: the goals returned by `jiraWorkItemGoals` |

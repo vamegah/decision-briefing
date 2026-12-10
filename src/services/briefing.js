@@ -1,7 +1,8 @@
 import {
   getIssueChangelog,
   createConfluencePage,
-  updateConfluencePage
+  updateConfluencePage,
+  pageWebUrl
 } from './atlassian.js';
 import { buildDecisionBriefing } from '../domain/decision-engine.js';
 import { evaluateApprovals } from '../domain/approvals.js';
@@ -201,9 +202,8 @@ export async function publishBriefing({
     }
   }
   if (!page) page = await deps.createConfluencePage({ spaceKey, title, html, parentPageId });
-  const base = page._links?.base || '';
   // An update response normally carries _links; if not, keep the URL stored by the earlier run.
-  const pageUrl = page._links?.webui ? `${base}${page._links.webui}` : (action === 'updated' ? stored?.pageUrl || null : null);
+  const pageUrl = pageWebUrl(page) || (action === 'updated' ? stored?.pageUrl || null : null);
   await deps.saveBriefing(result.milestoneId, result.briefing, {
     milestone,
     issues: result.issues,
