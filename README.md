@@ -135,9 +135,9 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 3. **Kept short.** Titles, summaries, names and quotes in tool results are cut to 200 characters, and page excerpts never leave the app.
 4. **Labelled.** Every tool result carries a `sourceText` note that names the fields holding source text and says to treat them as data.
 5. **Shown, not hidden, on the page.** The Confluence page is for people, so it keeps the real text, marks the item with a warning and lists it under Evidence limits. `render.js` HTML-escapes every value and drops non-http(s) links.
-6. **One narrow write.** The only write is the briefing page, and it needs a Confluence space key and an explicit publish request.
+6. **One narrow write, confirmed by the user.** The only write is the briefing page, and it needs a Confluence space key and an explicit publish request. `generate-briefing` is a `CREATE` action, so Rovo asks the user to confirm before it runs (checked live on 2026-12-10). MCP clients decide for themselves whether to ask before a tool call, so check your client's tool-approval setting.
 
-The detector matches known phrasings (`tests/untrusted.test.js` lists the ones it must catch and the business text it must leave alone). A new wording can get past it, so safeguards 1, 4 and 6 do not depend on it.
+The detector matches known phrasings (`tests/untrusted.test.js` lists the ones it must catch and the business text it must leave alone). A new wording can get past it, so safeguards 1, 4 and 6 do not depend on it. In Rovo, a page is never written without the user confirming it.
 
 **Publishing.** `generate-briefing` is a `CREATE` action. It returns `published: false, needsInput: 'spaceKey'` and makes no Confluence call when the space key is empty. There is no separate "confirm publish" input.
 
