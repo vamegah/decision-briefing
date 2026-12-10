@@ -320,7 +320,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
     // then read for the new keys, so every item has the same fields and permission check.
     if (seed.type === 'epic' && seed.issue?.id) {
       const hierarchy = await ctx.getWorkItemHierarchy(`ari:cloud:jira:${cloudId}:issue/${seed.issue.id}`, graphDeps);
-      if (!hierarchy.ok) graphFailures.push(hierarchy.error);
+      if (!hierarchy.ok) graphFailures.push(`related work items: ${hierarchy.error}`);
       const nodes = hierarchy.data || [];
       graphRows += nodes.length;
       const newKeys = [...new Set(nodes.map((node) => String(node?.key || '').toUpperCase()).filter((key) => ISSUE_KEY.test(key) && !issues.has(key)))];
@@ -340,7 +340,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
       }
       pagesFollowed += 1;
       const result = await ctx.getLinkedConfluencePages(`ari:cloud:confluence:${cloudId}:page/${source.id}`, graphDeps);
-      if (!result.ok) { graphFailures.push(result.error); continue; }
+      if (!result.ok) { graphFailures.push(`pages linked from a page: ${result.error}`); continue; }
       for (const node of result.data || []) {
         // `id` is normally the page ARI; `pageId` is the plain id the schema also offers.
         const id = pageIdFromAri(node.id) || (/^\d+$/.test(String(node.pageId || '')) ? String(node.pageId) : null);
@@ -355,7 +355,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
       const issueAri = `ari:cloud:jira:${cloudId}:issue/${seed.issue.id}`;
 
       const goalResult = await ctx.getWorkItemGoals(issueAri, graphDeps);
-      if (!goalResult.ok) graphFailures.push(goalResult.error);
+      if (!goalResult.ok) graphFailures.push(`goals: ${goalResult.error}`);
       for (const goal of goalResult.data || []) {
         graphRows += 1;
         goals.push({ id: goal.id || null, key: goal.key || null, name: goal.name || null, url: goal.url || null, discovery: { source: 'graph', via: `Teamwork Graph: goal linked to ${seed.key}` } });
@@ -363,7 +363,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
 
       // Optional persisted query: Confluence pages linked to the epic (needs manual registration).
       const persisted = await ctx.getPersistedLinkedPages(issueAri, graphDeps);
-      if (!persisted.ok) graphFailures.push(persisted.error);
+      if (!persisted.ok) graphFailures.push(`persisted query: ${persisted.error}`);
       for (const ari of persisted.data || []) {
         const id = pageIdFromAri(ari);
         if (!id) continue;

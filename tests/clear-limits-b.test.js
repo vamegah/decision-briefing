@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { discoverLinkedWork } from '../src/services/discovery.js';
 import { collectEvidence } from '../src/services/briefing.js';
 import { createBudget, UNLIMITED } from '../src/services/budget.js';
-import { getWorkItemHierarchy, HIERARCHY_KINDS } from '../src/services/teamwork-graph.js';
+import { getWorkItemHierarchy } from '../src/services/teamwork-graph.js';
 import { MENTION_KEY_BATCH, CHANGELOG_CONCURRENCY } from '../src/config.js';
 
 const issue = (key, extra = {}) => ({ id: key.replace(/\D/g, ''), key, summary: `Summary ${key}`, status: 'In Progress', statusCategory: 'indeterminate', issueLinks: [], labels: [], ...extra });
@@ -87,16 +87,17 @@ test('1b: work items related in the Teamwork Graph are read from Jira and marked
 test('1b: a failing hierarchy query is an evidence limit, not an error', async () => {
   const ctx = makeCtx({ getWorkItemHierarchy: async () => ({ ok: false, data: null, error: 'Teamwork Graph returned errors: nope' }) });
   const result = await discoverLinkedWork(epicSeed(), { cloudId: 'c1' }, ctx);
-  assert.match(result.evidenceLimitations.join(' '), /Teamwork Graph unavailable or incomplete: .*nope/);
+  assert.match(result.evidenceLimitations.join(' '), /Teamwork Graph unavailable or incomplete: related work items: .*nope/);
 });
 
-test('1b: the hierarchy query asks for every relationship kind', async () => {
+test('1b: the hierarchy query sends no kinds filter, so every relationship kind comes back', async () => {
+  // With `kinds` the live API failed: "In evaluation not implemented yet" (production 2026-12-10).
   let variables = null;
   const client = { asUser: () => ({ requestTeamworkGraph: async (query, vars) => { variables = vars; return { ok: true, status: 200, text: async () => JSON.stringify({ data: { jiraWorkItemHierarchy: { edges: [], pageInfo: { hasNextPage: false } } } }) }; } }) };
   const result = await getWorkItemHierarchy('ari:cloud:jira:c:issue/1', { client, sleep: async () => {} });
   assert.equal(result.ok, true);
-  assert.deepEqual(variables.kinds, ['PARENT', 'CHILD', 'BLOCKS', 'BLOCKED_BY', 'LINKED']);
-  assert.deepEqual([...HIERARCHY_KINDS].sort(), ['BLOCKED_BY', 'BLOCKS', 'CHILD', 'LINKED', 'PARENT']);
+  assert.equal('kinds' in variables, false);
+  assert.deepEqual(Object.keys(variables).sort(), ['after', 'id']);
 });
 
 test('4: with time left, remote links are read for every issue (no fixed cap of 25)', async () => {
