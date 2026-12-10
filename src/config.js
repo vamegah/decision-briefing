@@ -65,7 +65,11 @@ export const SNAPSHOT_RETENTION_DAYS = 365;
 
 /** Jira issues requested per search call (Jira's default page size). */
 export const JIRA_PAGE_SIZE = 50;
-/** Maximum number of Jira search PAGES followed for one query (so 10 x 50 = 500 issues). Hitting it is reported. */
+/**
+ * Maximum number of Jira search PAGES followed for one query (so 10 x 50 = 500 issues). Hitting it is reported.
+ * This ceiling stays alongside the time budget because every issue found is kept in the saved
+ * snapshot, and a Forge storage value must stay under 240 KiB.
+ */
 export const JIRA_PAGE_CAP = 10;
 
 /** Confluence pages requested per search call. */
@@ -78,8 +82,15 @@ export const PAGE_KEY_CAP = 50;
 export const MAX_OVERFLOW_ITEMS = 40;
 /** Maximum "possible match" items (weak text-only hits) listed in a briefing. */
 export const MAX_POSSIBLE_MATCHES = 10;
-/** Maximum issues whose changelog is read per run (each is one API call). */
-export const CHANGELOG_ISSUE_CAP = 15;
+/**
+ * Time budget for gathering evidence in one run, in milliseconds. A Rovo action must answer
+ * within Forge's 55-second limit; the remaining ~15 s are left for building and publishing the
+ * page. Remote links, page mentions, Teamwork Graph reads and changelogs are read until the
+ * budget is used, and the briefing then says how much was read (see services/budget.js).
+ */
+export const EVIDENCE_TIME_BUDGET_MS = 40000;
+/** Changelogs are read this many at a time (parallel calls) while the time budget lasts. */
+export const CHANGELOG_CONCURRENCY = 5;
 /** Maximum changelog entries kept per issue. */
 export const CHANGELOG_ENTRY_CAP = 5;
 /** How many times a page update is retried after a version conflict (HTTP 409). */
@@ -110,11 +121,14 @@ export const TWG_RETRY_BASE_MS = 500;
 /** Teamwork Graph page size. The API rejects values above 25. */
 export const TWG_PAGE_SIZE = 25;
 
-/** Maximum Teamwork Graph pages followed for one query, so one call cannot use up the action's time budget. */
-export const TWG_MAX_PAGES = 4;
+/** Safety ceiling on Teamwork Graph pages followed for one query (10 x 25 = 250 nodes); the time budget usually stops first. */
+export const TWG_MAX_PAGES = 10;
 
-/** Maximum issues (the seed plus its children) whose Jira remote links are read during discovery. */
-export const REMOTE_LINK_ISSUE_CAP = 25;
+/** Issue keys per Confluence mention search. Several batches run while the time budget lasts (one CQL query stays short). */
+export const MENTION_KEY_BATCH = 10;
 
-/** Maximum issue keys searched for in Confluence page text during discovery. */
-export const MENTION_KEY_CAP = 10;
+/**
+ * Maximum labels of the seed epic used to find Confluence pages with the same label. Approval
+ * labels (legal-approved, ...) and "blocked" are never used: they would pull in unrelated pages.
+ */
+export const SHARED_LABEL_CAP = 10;

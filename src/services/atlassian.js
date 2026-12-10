@@ -9,6 +9,7 @@ import {
   CHANGELOG_ENTRY_CAP,
   PAGE_UPDATE_RETRIES
 } from '../config.js';
+import { UNLIMITED } from './budget.js';
 const JIRA_FIELDS = ['summary', 'status', 'priority', 'assignee', 'duedate', 'labels', 'issuetype', 'parent', 'issuelinks', 'updated', 'created'];
 /**
  * Escape backslashes and double quotes so user text is safe inside a JQL string.
@@ -56,11 +57,16 @@ async function readJson(response, label) {
  *   `label` names the search in those messages.
  * @returns {Promise<object[]>} Raw Jira issues from all pages.
  */
-async function runJiraSearch(jql, { maxIssues = Infinity, report, label = 'Jira search' } = {}) {
+async function runJiraSearch(jql, { maxIssues = Infinity, report, label = 'Jira search', budget = UNLIMITED } = {}) {
   const issues = [];
   let nextPageToken = null;
   let pages = 0;
   do {
+    // The first page is always read; further pages only while the time budget lasts.
+    if (pages > 0 && budget.expired()) {
+      if (report) report(`${label}: stopped after ${issues.length} issues because the ${budget.seconds}-second time budget was used; more issues exist and are not included.`);
+      return issues;
+    }
     const pageSize = Math.min(JIRA_PAGE_SIZE, maxIssues - issues.length);
     // Forge only sends requests whose URL was built with the `route` tag (a plain string is
     // refused with "You must create your route using the 'route' export"). `route` also
@@ -88,10 +94,10 @@ async function runJiraSearch(jql, { maxIssues = Infinity, report, label = 'Jira 
  * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
  * @returns {Promise<object[]>} Normalized, de-duplicated issues.
  */
-export async function searchJira(milestone, { report } = {}) {
+export async function searchJira(milestone, { report, budget } = {}) {
   const phrase = escapeJql(milestone);
   const cap = JIRA_PAGE_SIZE * 2;
-  const initial = await runJiraSearch(`text ~ "${phrase}" ORDER BY updated DESC`, { maxIssues: cap, report, label: 'Jira text search' });
+  const initial = await runJiraSearch(`text ~ "${phrase}" ORDER BY updated DESC`, { maxIssues: cap, report, budget, label: 'Jira text search' });
   const epicKeys = initial
     .filter((issue) => /epic/i.test(issue.fields?.issuetype?.name || ''))
     .map((issue) => issue.key)
@@ -99,7 +105,7 @@ export async function searchJira(milestone, { report } = {}) {
   let children = [];
   if (epicKeys.length) {
     const parentJql = `parent in (${epicKeys.join(',')}) ORDER BY updated DESC`;
-    children = await runJiraSearch(parentJql, { maxIssues: cap, report, label: 'Jira epic children (text match)' }).catch((error) => {
+    children = await runJiraSearch(parentJql, { maxIssues: cap, report, budget, label: 'Jira epic children (text match)' }).catch((error) => {
       console.warn(`Could not expand epic children: ${error.message}`);
       return [];
     });
@@ -172,12 +178,16 @@ const PAGE_EXPAND = 'body.storage,version,space,metadata.labels';
  * @param {{maxPages?: number, report?: function(string): void, label?: string}} [options]
  * @returns {Promise<object[]>} Normalized pages (bounded excerpt only, never the full body).
  */
-async function runConfluenceSearch(cql, { maxPages = CONFLUENCE_PAGE_CAP, report, label = 'Confluence search' } = {}) {
+async function runConfluenceSearch(cql, { maxPages = CONFLUENCE_PAGE_CAP, report, label = 'Confluence search', budget = UNLIMITED } = {}) {
   const pages = [];
   let start = 0;
   let fetchedPages = 0;
   let hasNext = false;
   do {
+    if (fetchedPages > 0 && budget.expired()) {
+      if (report) report(`${label}: stopped after ${pages.length} pages because the ${budget.seconds}-second time budget was used; more pages exist and are not included.`);
+      return pages;
+    }
     // Built with `route` for the same reason as the Jira search; `route` encodes the CQL.
     const path = route`/wiki/rest/api/content/search?cql=${cql}&limit=${CONFLUENCE_PAGE_SIZE}&start=${start}&expand=${PAGE_EXPAND}`;
     const response = await api.asUser().requestConfluence(path, { headers: { Accept: 'application/json' } });
@@ -202,9 +212,9 @@ async function runConfluenceSearch(cql, { maxPages = CONFLUENCE_PAGE_CAP, report
 // Note for every CQL query below: CQL has no `status` field (Confluence answers 400
 // "No field exists with the name: 'status'"), and a CQL content search returns only
 // current, published pages by default, so no status condition is needed.
-export async function searchConfluence(milestone, { report } = {}) {
+export async function searchConfluence(milestone, { report, budget } = {}) {
   const cql = `type = page AND text ~ "${escapeCql(milestone)}" ORDER BY lastmodified DESC`;
-  return runConfluenceSearch(cql, { maxPages: 2, report, label: 'Confluence text search' });
+  return runConfluenceSearch(cql, { maxPages: 2, report, budget, label: 'Confluence text search' });
 }
 /**
  * Collect every Jira issue key (such as MKT-12) written in a block of text.
@@ -330,14 +340,32 @@ export async function findPagesByTitle(phrase, limit = 5) {
  * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
  * @returns {Promise<{page: object, key: string}[]>} Each page with the first key it mentions.
  */
-export async function findPagesMentioningKeys(keys, { report } = {}) {
+export async function findPagesMentioningKeys(keys, { report, budget } = {}) {
   const valid = keys.filter((key) => /^[A-Z][A-Z0-9_]*-\d+$/i.test(key));
   if (!valid.length) return [];
   const cql = `type = page AND (${valid.map((key) => `text ~ "${key}"`).join(' OR ')}) ORDER BY lastmodified DESC`;
-  const pages = await runConfluenceSearch(cql, { maxPages: 2, report, label: 'Confluence mention search' });
+  const pages = await runConfluenceSearch(cql, { maxPages: 2, report, budget, label: 'Confluence mention search' });
   return pages.map((page) => {
     const named = new Set(page.issueKeys.map((key) => key.toUpperCase()));
     return { page, key: valid.find((key) => named.has(key.toUpperCase())) || valid[0] };
+  });
+}
+/**
+ * Find current Confluence pages that carry any of the given labels (CQL `label in (...)`).
+ * Confluence stores labels in lower case, so the labels are lower-cased first. A label with a
+ * space or quote is not a valid Confluence label and is ignored.
+ * @param {string[]} labels Label names, for example the labels of a Jira epic.
+ * @param {{report?: function(string): void, budget?: object}} [options] `report` receives truncation messages.
+ * @returns {Promise<{page: object, label: string}[]>} Each page with the first given label it carries.
+ */
+export async function findPagesByLabels(labels, { report, budget } = {}) {
+  const valid = [...new Set(labels.map((label) => String(label).trim().toLowerCase()).filter((label) => /^[^\s"\\]+$/.test(label)))];
+  if (!valid.length) return [];
+  const cql = `type = page AND label in (${valid.map((label) => `"${escapeCql(label)}"`).join(',')}) ORDER BY lastmodified DESC`;
+  const pages = await runConfluenceSearch(cql, { maxPages: 2, report, budget, label: 'Confluence label search' });
+  return pages.map((page) => {
+    const carried = new Set(page.labels.map((label) => String(label).toLowerCase()));
+    return { page, label: valid.find((label) => carried.has(label)) || valid[0] };
   });
 }
 /**
@@ -370,9 +398,9 @@ export async function findEpics(phrase, maxResults = 5) {
  * @param {{report?: function(string): void}} [options] `report` receives a message when the page limit cuts the list short.
  * @returns {Promise<object[]>} Normalized issues.
  */
-export async function getEpicChildren(epicKey, { report } = {}) {
+export async function getEpicChildren(epicKey, { report, budget } = {}) {
   if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(String(epicKey))) return [];
-  const raw = await runJiraSearch(`parent = ${epicKey} ORDER BY updated DESC`, { report, label: `Children of ${epicKey}` });
+  const raw = await runJiraSearch(`parent = ${epicKey} ORDER BY updated DESC`, { report, budget, label: `Children of ${epicKey}` });
   return raw.map(normalizeIssue);
 }
 /**
@@ -381,10 +409,10 @@ export async function getEpicChildren(epicKey, { report } = {}) {
  * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
  * @returns {Promise<object[]>} Normalized issues.
  */
-export async function getIssuesByKeys(keys, { report } = {}) {
+export async function getIssuesByKeys(keys, { report, budget } = {}) {
   const valid = [...new Set(keys.filter((key) => /^[A-Z][A-Z0-9_]*-\d+$/i.test(key)))];
   if (!valid.length) return [];
-  const raw = await runJiraSearch(`key in (${valid.join(',')}) ORDER BY updated DESC`, { report, label: 'Linked issues' });
+  const raw = await runJiraSearch(`key in (${valid.join(',')}) ORDER BY updated DESC`, { report, budget, label: 'Linked issues' });
   return raw.map(normalizeIssue);
 }
 /**

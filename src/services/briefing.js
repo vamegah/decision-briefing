@@ -14,7 +14,8 @@ import {
 } from '../storage/history.js';
 import { renderBriefingHtml } from '../domain/render.js';
 import { resolveSeed, discoverLinkedWork } from './discovery.js';
-import { BRIEFING_TITLE_PREFIX, CHANGELOG_ISSUE_CAP, PUBLISH_MODE } from '../config.js';
+import { BRIEFING_TITLE_PREFIX, CHANGELOG_CONCURRENCY, PUBLISH_MODE } from '../config.js';
+import { createBudget } from './budget.js';
 /**
  * The real readers and writers. Tests pass their own object with the same names
  * (see the `deps` parameter of the functions below), so no Forge call is needed to test them.
@@ -29,7 +30,8 @@ export const defaultDeps = Object.freeze({
   getPublishedPage,
   saveBriefing,
   publishMode: PUBLISH_MODE,
-  now: () => new Date()
+  now: () => new Date(),
+  createBudget: () => createBudget()
 });
 /**
  * Work out from which moment changes are reported.
@@ -60,6 +62,8 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
     throw new Error('A milestone is required.');
   }
   console.log('[briefing] Collecting evidence', { milestone });
+  // One time budget for all evidence reads of this run, started before the first call (see budget.js).
+  const budget = (deps.createBudget || createBudget)();
   // Step 1: decide which epic or page this milestone means. Ask the user if it is ambiguous.
   const resolved = await deps.resolveSeed(milestone, options.seedKey);
   if (resolved.needsInput) {
@@ -70,7 +74,7 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
   // Step 2: follow links, the Teamwork Graph and (as a fallback) text search from that seed.
   // History is keyed by the canonical id, so renaming the milestone text keeps the same baseline.
   const [discovered, previousBriefing] = await Promise.all([
-    deps.discoverLinkedWork(resolved.seed, { milestone, cloudId: options.cloudId }),
+    deps.discoverLinkedWork(resolved.seed, { milestone, cloudId: options.cloudId, budget }),
     deps.getPreviousBriefing(milestoneId, { sinceDate: options.since, legacyMilestone: milestone })
   ]);
   const { issues, pages, evidenceLimitations, seed, goals, possibleMatches = [] } = discovered;
@@ -78,19 +82,26 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
   // Step 3: Jira changelog for recently updated issues (one API call each, so capped).
   const cutoff = changeCutoff({ since: options.since, sinceDays, previous: previousBriefing, now });
   const changedIssues = issues.filter((issue) => issue.updated && new Date(issue.updated) >= cutoff);
-  const lookedAt = changedIssues.slice(0, CHANGELOG_ISSUE_CAP);
-  if (changedIssues.length > lookedAt.length) {
-    limitations.push(`Changelogs were read for ${lookedAt.length} of ${changedIssues.length} recently changed issues; the rest show no "what changed" sentence.`);
+  // Read a few at a time while the time budget lasts; the first batch always runs.
+  const changelogLists = [];
+  let lookedAt = 0;
+  while (lookedAt < changedIssues.length) {
+    if (lookedAt > 0 && budget.expired()) {
+      limitations.push(`Changelogs were read for ${lookedAt} of ${changedIssues.length} recently changed issues before the ${budget.seconds}-second time budget was used; the rest show no "what changed" sentence.`);
+      break;
+    }
+    const batch = changedIssues.slice(lookedAt, lookedAt + CHANGELOG_CONCURRENCY);
+    lookedAt += batch.length;
+    changelogLists.push(...await Promise.all(
+      batch.map((issue) =>
+        deps.getIssueChangelog(issue.key, { since: cutoff }).catch((error) => {
+          console.error(`[briefing] Changelog failed for ${issue.key}:`, error.message);
+          limitations.push(`Changelog of ${issue.key} could not be read: ${error.message}`);
+          return [];
+        })
+      )
+    ));
   }
-  const changelogLists = await Promise.all(
-    lookedAt.map((issue) =>
-      deps.getIssueChangelog(issue.key, { since: cutoff }).catch((error) => {
-        console.error(`[briefing] Changelog failed for ${issue.key}:`, error.message);
-        limitations.push(`Changelog of ${issue.key} could not be read: ${error.message}`);
-        return [];
-      })
-    )
-  );
   const changelogChanges = changelogLists.flat().map(describeChangelogEntry);
   // Step 4: compare with the saved snapshot (issues, approvals, page versions).
   const approvals = evaluateApprovals(pages);
