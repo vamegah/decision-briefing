@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getPreviousBriefing, getPublishedPage, saveBriefing } from '../src/storage/history.js';
-import { MAX_SNAPSHOTS } from '../src/config.js';
+import { getPreviousBriefing, getPublishedPage, isWithinRetention, saveBriefing } from '../src/storage/history.js';
+import { MAX_SNAPSHOTS, SNAPSHOT_RETENTION_DAYS } from '../src/config.js';
 /**
  * A tiny in-memory stand-in for @forge/kvs. It supports the calls history.js makes:
  * set, get, delete and query().where().limit().cursor().getMany() with a "begins with" filter.
@@ -11,7 +11,8 @@ function makeStore() {
   const data = new Map();
   return {
     data,
-    async set(key, value) { await Promise.resolve(); data.set(key, structuredClone(value)); },
+    sets: [],
+    async set(key, value, options) { await Promise.resolve(); this.sets.push({ key, options }); data.set(key, structuredClone(value)); },
     async get(key) { return data.has(key) ? structuredClone(data.get(key)) : undefined; },
     async delete(key) { data.delete(key); },
     query() {
@@ -76,4 +77,39 @@ test('the old single-key format is still read as a baseline, and the stored page
   assert.equal(legacy.generatedAt, '2026-11-01T00:00:00.000Z');
   await saveBriefing('epic:MKT-1', briefing('2026-12-01T10:00:00.000Z'), { pageId: 77, pageUrl: 'https://s/wiki/77', store });
   assert.deepEqual(await getPublishedPage('epic:MKT-1', { store }), { pageId: '77', pageUrl: 'https://s/wiki/77' });
+});
+
+test('every snapshot is written with a 365-day TTL', async () => {
+  const store = makeStore();
+  await saveBriefing('epic:MKT-1', briefing('2026-12-01T10:00:00.000Z'), { milestone: 'Q1 launch', store });
+  assert.equal(SNAPSHOT_RETENTION_DAYS, 365);
+  assert.deepEqual(store.sets.at(-1).options, { ttl: { value: 365, unit: 'DAYS' } });
+});
+
+test('a snapshot older than the retention period is not used as a baseline, even if Forge has not deleted it yet', async () => {
+  const store = makeStore();
+  const old = new Date(Date.now() - (SNAPSHOT_RETENTION_DAYS + 3) * 86400000).toISOString();
+  await saveBriefing('epic:MKT-1', briefing(old), { milestone: 'Q1 launch', pageId: '77', store });
+  assert.equal(await getPreviousBriefing('epic:MKT-1', { store }), null);
+  // The page id from an expired snapshot is not reused either.
+  assert.equal(await getPublishedPage('epic:MKT-1', { store }), null);
+  // A snapshot inside the period is still found.
+  const recent = new Date(Date.now() - 5 * 86400000).toISOString();
+  await saveBriefing('epic:MKT-1', briefing(recent), { milestone: 'Q1 launch', store });
+  assert.equal((await getPreviousBriefing('epic:MKT-1', { store })).generatedAt, recent);
+});
+
+test('an old-format snapshot past the retention period is ignored too', async () => {
+  const store = makeStore();
+  const old = new Date(Date.now() - 400 * 86400000).toISOString();
+  store.data.set('briefing:q1-launch', { generatedAt: old, overall: 'GREEN' });
+  assert.equal(await getPreviousBriefing('epic:MKT-1', { legacyMilestone: 'Q1 launch', store }), null);
+});
+
+test('the retention check keeps a snapshot whose date cannot be read rather than hiding it', () => {
+  const now = new Date('2026-12-09T00:00:00Z');
+  assert.equal(isWithinRetention({ generatedAt: 'not a date' }, now), true);
+  assert.equal(isWithinRetention({}, now), true);
+  assert.equal(isWithinRetention({ generatedAt: '2025-12-09T00:00:00Z' }, now), true);
+  assert.equal(isWithinRetention({ generatedAt: '2025-12-08T23:59:00Z' }, now), false);
 });

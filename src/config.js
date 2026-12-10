@@ -48,6 +48,14 @@ export const MAX_PAGE_CHARS = 30000;
 /** Maximum number of saved briefing snapshots kept per milestone. */
 export const MAX_SNAPSHOTS = 10;
 
+/**
+ * Saved briefing snapshots expire this many days after they are written (a Forge
+ * key-value storage TTL). Snapshots hold account-free evidence only (issue keys,
+ * statuses, page ids, label states), but nothing should be kept forever: after a year
+ * a briefing is no longer a useful baseline. Forge's maximum TTL is one year.
+ */
+export const SNAPSHOT_RETENTION_DAYS = 365;
+
 /** Jira issues requested per search call (Jira's default page size). */
 export const JIRA_PAGE_SIZE = 50;
 /** Maximum number of Jira search PAGES followed for one query (so 10 x 50 = 500 issues). Hitting it is reported. */
