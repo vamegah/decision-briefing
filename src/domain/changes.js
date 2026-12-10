@@ -13,6 +13,7 @@
  *   changeSummary the sentence
  *   source        "changelog" or "snapshot"
  */
+import { pageCompareUrl } from './confluence-links.js';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /**
  * Format an ISO time as a short UTC date such as "3 Dec".
@@ -120,7 +121,7 @@ export function diffSnapshots(previous, { issues = [], approvals = [], pages = [
   for (const page of pages) {
     const old = oldPages.get(String(page.id));
     if (old && old.version != null && page.version != null && old.version !== page.version) {
-      changes.push({ key: `page:${page.id}`, at: page.changedAt || null, changeSummary: `Page "${page.title}" was edited (version ${old.version} to ${page.version}) ${since}`, source: 'snapshot' });
+      changes.push({ key: `page:${page.id}`, at: page.changedAt || null, changeSummary: `Page "${page.title}" was edited (version ${old.version} to ${page.version}) ${since}`, source: 'snapshot', url: pageCompareUrl(page.url, page.id, old.version, page.version) });
     }
   }
   return changes;

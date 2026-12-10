@@ -119,6 +119,7 @@ export function evaluateApprovals(pages = [], expected = EXPECTED_APPROVERS) {
         reason: `Label "${label}" observed on ${observedText(page)}. Confluence does not record who added the label.`,
         changed: page.changedAt ? `Page updated ${page.changedAt}` : 'No verified change found',
         owner: page.lastEditor || page.owner || 'Not identified',
+        ownerAccountId: page.lastEditorId || null,
         url: page.url || null,
         sourceType: 'Confluence',
         evidence: {
@@ -146,6 +147,7 @@ export function evaluateApprovals(pages = [], expected = EXPECTED_APPROVERS) {
         reason: `Page text says: "${quote}". This is a text hint only. Add the label "${(APPROVAL_LABELS[team] || {}).approved || `${team}-approved`}" after ${name} signs off.`,
         changed: page.changedAt ? `Page updated ${page.changedAt}` : 'No verified change found',
         owner: page.lastEditor || page.owner || 'Not identified',
+        ownerAccountId: page.lastEditorId || null,
         url: page.url || null,
         sourceType: 'Confluence',
         evidence: {
@@ -170,6 +172,7 @@ export function evaluateApprovals(pages = [], expected = EXPECTED_APPROVERS) {
       reason: `No ${name} approval label or statement was found on the ${pages.length} linked page(s). A missing record is an evidence gap, not a rejection.`,
       changed: 'No verified change found',
       owner: 'Not identified',
+      ownerAccountId: null,
       url: null,
       sourceType: 'Confluence',
       evidence: { source: 'none', labels: [], pageId: null, pageTitle: null, version: null, lastEditor: null, observedAt: null, quote: null }

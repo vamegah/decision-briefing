@@ -122,3 +122,12 @@ test('a saved snapshot holds assignee account ids, never display names', async (
   assert.equal('assignee' in saved.issueSnapshot[0], false);
   assert.doesNotMatch(JSON.stringify(saved), /Dana/);
 });
+
+test('a saved snapshot keeps the briefing page version, and only an integer', async () => {
+  const store = makeStore();
+  await saveBriefing('epic:MKT-1', briefing('2026-12-01T10:00:00.000Z'), { milestone: 'Q1', pageId: '900', pageVersion: 7, store });
+  await saveBriefing('epic:MKT-2', briefing('2026-12-01T10:00:00.000Z'), { milestone: 'Q1', pageId: '901', pageVersion: '7"', store });
+  const values = [...store.data.values()];
+  assert.equal(values.find((v) => v.pageId === '900').pageVersion, 7);
+  assert.equal(values.find((v) => v.pageId === '901').pageVersion, null);
+});

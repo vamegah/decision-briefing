@@ -112,13 +112,13 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 - If a team has no label and no text, the briefing shows Amber "No approval record for Legal" (or Finance). Missing evidence is never read as approval.
 - Confluence does not report who added a label, so the briefing records what it observed: the label, the page version, the last editor and the time.
 - The conventions live in `src/config.js` (`APPROVAL_LABELS`).
-## Important MVP limitations
+## How the evidence works
 
-- Discovery depends on links. Items found only by text search are labelled `text` and are the weakest evidence. The Teamwork Graph is a Preview API and runs only as the user; its field names are marked UNVERIFIED in `src/services/teamwork-graph.js` until a tunnel run on a real site confirms them.
-- Approval evidence comes from Confluence labels (see the label convention above). Page text is only a hint and never turns an item Green.
-- Briefing history is append-only per canonical milestone id, keeps the newest `MAX_SNAPSHOTS` snapshots, and each snapshot expires after `SNAPSHOT_RETENTION_DAYS` (365) days. It is not an audit log.
-- Jira and Confluence searches follow pagination only up to `JIRA_PAGE_CAP` and `CONFLUENCE_PAGE_CAP` pages. When a cap is hit, the briefing says so under evidence limits.
-- Page reads, creation and updates use the Confluence v2 pages API (`/wiki/api/v2/pages`): Atlassian removed the v1 `/wiki/rest/api/content/{id}` endpoints for app tokens (they answer 410). CQL search still uses v1, which is supported. The signed-in user needs create-page permission in the target space. Pages read through v2 carry no editor name, only the version and time.
+- **Discovery** follows explicit relationships first (epic children, issue links, Jira remote links, pages that name an issue key), then the Teamwork Graph, then text search. Every item says how it was found. With a real seed, text-only hits are listed apart as possible matches and never counted. The Teamwork Graph queries are validated against the live schema in the tests and returned a linked goal live; an empty graph answer is reported under Evidence limits.
+- **Approvals** come from Confluence labels. By design, page text is only a hint and never turns an item Green: a sentence such as "Legal approved" is too easy to misread or plant.
+- **History.** Each published briefing saves a snapshot (newest `MAX_SNAPSHOTS` per milestone, expiring after `SNAPSHOT_RETENTION_DAYS` = 365 days) with the briefing page's Confluence version. "Changed since last briefing" links to the exact version it compares against, and an edited evidence page links to Confluence's comparison of its two versions. Confluence's page history is the audit trail; the snapshot only drives the comparison.
+- **Large milestones.** Jira and Confluence searches follow pagination up to `JIRA_PAGE_CAP` and `CONFLUENCE_PAGE_CAP` pages; when a cap is hit, the briefing says how much it read.
+- **Confluence APIs.** Pages are read, created and updated through the v2 pages API (`/wiki/api/v2/pages`). CQL search uses `/wiki/rest/api/content/search`, which Atlassian supports and has no v2 replacement for. Without permission to create or edit pages in the space, publishing stops with a message that names the space and changes nothing. Pages read through v2 give the last editor as an account id: the briefing page shows it as a Confluence user mention, which Confluence displays as the person's current name, so the app never stores a name.
 
 ## Security notes
 

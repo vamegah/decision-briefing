@@ -170,6 +170,18 @@ export function briefingTitle(milestone, mode, now) {
  * @param {object} [deps] Readers, writers, clock and publishMode (see defaultDeps).
  * @returns {Promise<object>} {published, mode, action, title, pageId, pageUrl, pageVersion, briefing}, or {published: false, needsInput, candidates}.
  */
+/**
+ * A readable error for a refused write. Confluence answers 401 or 403 and creates or changes
+ * nothing; the original status stays on the error for callers and logs.
+ * @param {string} message What to tell the user.
+ * @param {Error} cause The Confluence error.
+ * @returns {Error}
+ */
+function permissionError(message, cause) {
+  const error = new Error(message);
+  error.status = cause?.status;
+  return error;
+}
 export async function publishBriefing({
   milestone,
   spaceKey,
@@ -200,12 +212,20 @@ export async function publishBriefing({
         action = 'updated';
       } catch (error) {
         // 404 = the page was deleted. Anything else is a real failure the user should see.
+        if (error?.status === 401 || error?.status === 403) throw permissionError(`You cannot edit the briefing page for this milestone (page ${stored.pageId}). Ask a space admin for edit permission, or delete that page so a new one is created.`, error);
         if (error?.status !== 404) throw error;
         console.warn('[briefing] Stored page is gone, creating a new one', { pageId: stored.pageId });
       }
     }
   }
-  if (!page) page = await deps.createConfluencePage({ spaceKey, title, html, parentPageId });
+  if (!page) {
+    try {
+      page = await deps.createConfluencePage({ spaceKey, title, html, parentPageId });
+    } catch (error) {
+      if (error?.status === 401 || error?.status === 403) throw permissionError(`You cannot create pages in the Confluence space "${spaceKey}". Ask a space admin for permission to add pages, or give another space key.`, error);
+      throw error;
+    }
+  }
   // An update response normally carries _links; if not, keep the URL stored by the earlier run.
   const pageUrl = pageWebUrl(page) || (action === 'updated' ? stored?.pageUrl || null : null);
   await deps.saveBriefing(result.milestoneId, result.briefing, {
@@ -214,7 +234,8 @@ export async function publishBriefing({
     pages: result.pages,
     approvals: result.approvals,
     pageId: page.id,
-    pageUrl
+    pageUrl,
+    pageVersion: page.version?.number ?? null
   });
   console.log('[briefing] Publishing completed', { milestone, action, pageId: page.id, pageUrl });
   return {

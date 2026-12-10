@@ -1,4 +1,5 @@
 import { AT_RISK_DUE_DAYS, STALE_DAYS, MAX_ITEMS_PER_SECTION, MAX_OVERFLOW_ITEMS } from '../config.js';
+import { pageVersionUrl } from './confluence-links.js';
 import { evaluateApprovals } from './approvals.js';
 const DAY_MS = 86400000;
 /**
@@ -176,6 +177,7 @@ export function buildDecisionBriefing({
       risk: null,
       changed: changeByKey.get(`approval:${approval.team}`)?.changeSummary || approval.changed,
       owner: approval.owner,
+      ownerAccountId: approval.ownerAccountId || null,
       dueDate: null,
       url: approval.url,
       sourceType: approval.sourceType,
@@ -252,10 +254,18 @@ export function buildDecisionBriefing({
   const changeItems = sortedChanges.slice(0, MAX_ITEMS_PER_SECTION).map((change) => ({
     text: `${change.key.startsWith('approval:') || change.key.startsWith('page:') ? '' : `${change.key}: `}${change.changeSummary}`,
     at: change.at || null,
-    citation: citationByKey.get(change.key) || null
+    citation: citationByKey.get(change.key) || null,
+    url: change.url || null
   }));
   const baseline = previousBriefing
-    ? { generatedAt: previousBriefing.generatedAt || null, pageUrl: previousBriefing.pageUrl || null, requestedSince: since }
+    ? {
+      generatedAt: previousBriefing.generatedAt || null,
+      pageUrl: previousBriefing.pageUrl || null,
+      pageVersion: previousBriefing.pageVersion ?? null,
+      // The exact briefing page version this comparison is against, in Confluence's history.
+      versionUrl: pageVersionUrl(previousBriefing.pageUrl, previousBriefing.pageId, previousBriefing.pageVersion),
+      requestedSince: since
+    }
     : null;
   const changedSince = {
     baseline,

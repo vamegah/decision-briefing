@@ -317,7 +317,9 @@ test('generate-briefing creates the page once, then updates the same page and co
     assert.ok(changes.previousBriefing, 'the first briefing is the baseline');
     // Only when and where it was published goes to the agent, never the saved snapshot,
     // which holds page titles and issue summaries from the publisher's view.
-    assert.deepEqual(Object.keys(changes.previousBriefing).sort(), ['generatedAt', 'pageUrl']);
+    assert.deepEqual(Object.keys(changes.previousBriefing).sort(), ['generatedAt', 'pageUrl', 'pageVersion']);
+    // The second publish updated the page to version 2; that snapshot is now the baseline.
+    assert.equal(changes.previousBriefing.pageVersion, 2);
     assert.doesNotMatch(JSON.stringify(changes), /Finance Approval: Campaign Budget|issueSnapshot/);
   });
 });
