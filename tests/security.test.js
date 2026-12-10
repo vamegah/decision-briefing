@@ -136,14 +136,18 @@ test('manifest scopes are the minimal list, with no unused Teamwork Graph projec
   assert.deepEqual(scopes.sort(), [
     'read:confluence-content.all',
     'read:confluence-space.summary',
+    'read:graph:build:external',
+    'read:graph:deployment:external',
     'read:graph:goal:atlassian',
     'read:graph:issue:jira',
     'read:graph:page:confluence',
+    'read:graph:pull-request:external',
     'read:jira-work',
     'read:page:confluence',
     'read:space:confluence',
     'search:confluence',
     'storage:app',
+    'write:jira-work',
     'write:page:confluence'
   ]);
 });

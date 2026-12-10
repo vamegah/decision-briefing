@@ -106,6 +106,17 @@ function renderOwner(item) {
   return escapeHtml(item.owner || 'Not identified');
 }
 /**
+ * The "Development" line of a Jira item (pull requests, builds, deployments from the Teamwork
+ * Graph), with a link to the most useful artifact. Empty when there is none.
+ * @param {{development?: string|null, developmentUrl?: string|null}} item Briefing item.
+ * @returns {string}
+ */
+function renderDevelopment(item) {
+  if (!item.development) return '';
+  const link = safeUrl(item.developmentUrl);
+  return `<em>Development:</em> ${escapeHtml(item.development)}${link ? ` (<a href="${escapeHtml(link)}">open</a>)` : ''}<br/>`;
+}
+/**
  * Render one fully shown item, starting with its status label.
  * @param {object} item Briefing item.
  * @param {"GREEN"|"AMBER"|"RED"} status The section the item is in.
@@ -115,7 +126,7 @@ function renderItem(item, status) {
   const link = safeUrl(item.url);
   const source = link ? `<a href="${escapeHtml(link)}">${escapeHtml(item.sourceType)} source</a>` : `${escapeHtml(item.sourceType)} (no link available)`;
   // Every item starts with its own status label, so it keeps its colour when copied elsewhere.
-  return `<li>${lozenge(status)} <strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/>${item.flagged ? '<em>Warning:</em> this source contains text that looks like instructions to an AI. The app treated it as data and did not act on it.<br/>' : ''}<em>Owner:</em> ${renderOwner(item)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
+  return `<li>${lozenge(status)} <strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/>${renderDevelopment(item)}${item.flagged ? '<em>Warning:</em> this source contains text that looks like instructions to an AI. The app treated it as data and did not act on it.<br/>' : ''}<em>Owner:</em> ${renderOwner(item)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
 }
 /**
  * Render one section: heading, count lozenge, the visible items and the compact overflow.

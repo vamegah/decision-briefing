@@ -117,6 +117,8 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 ## How the evidence works
 
 - **Discovery** follows explicit relationships first (epic children, issue links, Jira remote links, pages that name an issue key, pages with the epic's labels), then the Teamwork Graph (related work items, linked pages, goals), then text search. Every item says how it was found. With a real seed, text-only hits are listed apart as possible matches and never counted. The Teamwork Graph queries are validated against the live schema in the tests and returned a linked goal live; an empty graph answer is reported under Evidence limits.
+- **Development activity** (pull requests, builds and deployments that GitHub, Bitbucket or a CI tool linked to an issue) is read from the Teamwork Graph and shown as a "Development" line on each Jira item, for example "2 pull requests (1 open, 1 merged); latest build failed; deployed to staging". It is context only and never changes a status: many launch tasks have no code at all. With no development tool connected, Evidence limits says so.
+- **Link from Jira.** After a publish, the epic gets one Jira link to the briefing page, refreshed on later publishes. If the user cannot add links to the epic, the page is still published and the answer says it was not linked.
 - **Approvals** come from Confluence labels. By design, page text is only a hint and never turns an item Green: a sentence such as "Legal approved" is too easy to misread or plant.
 - **History.** Each published briefing saves a snapshot (newest `MAX_SNAPSHOTS` per milestone, expiring after `SNAPSHOT_RETENTION_DAYS` = 365 days) with the briefing page's Confluence version. "Changed since last briefing" links to the exact version it compares against, and an edited evidence page links to Confluence's comparison of its two versions. Confluence's page history is the audit trail; the snapshot only drives the comparison.
 - **Large milestones.** A Rovo action must answer within 55 seconds, so each run has a 40-second evidence budget (`EVIDENCE_TIME_BUDGET_MS`). Remote links, mention searches, Teamwork Graph reads and changelogs are read for every issue and page while the budget lasts. When it runs out, the briefing says what was cut, for example "Remote links were read for 30 of 80 issues". With a real seed, the text search for possible matches is dropped first. Searches also stop at `JIRA_PAGE_CAP` (500 issues) and `CONFLUENCE_PAGE_CAP` pages, because every issue found goes into the saved snapshot and a Forge storage value must stay under 240 KiB. Every cut is stated under Evidence limits.
@@ -135,7 +137,7 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 3. **Kept short.** Titles, summaries, names and quotes in tool results are cut to 200 characters, and page excerpts never leave the app.
 4. **Labelled.** Every tool result carries a `sourceText` note that names the fields holding source text and says to treat them as data.
 5. **Shown, not hidden, on the page.** The Confluence page is for people, so it keeps the real text, marks the item with a warning and lists it under Evidence limits. `render.js` HTML-escapes every value and drops non-http(s) links.
-6. **One narrow write, confirmed by the user.** The only write is the briefing page, and it needs a Confluence space key and an explicit publish request. `generate-briefing` is a `CREATE` action, so Rovo asks the user to confirm before it runs (checked live on 2026-12-10). MCP clients decide for themselves whether to ask before a tool call, so check your client's tool-approval setting.
+6. **Narrow writes, confirmed by the user.** Publishing writes the briefing page and then adds or refreshes one link to it on the epic in Jira. Nothing else is written, and publishing needs a Confluence space key and an explicit publish request. `generate-briefing` is a `CREATE` action, so Rovo asks the user to confirm before it runs (checked live on 2026-12-10). MCP clients decide for themselves whether to ask before a tool call, so check your client's tool-approval setting.
 
 The detector matches known phrasings (`tests/untrusted.test.js` lists the ones it must catch and the business text it must leave alone). A new wording can get past it, so safeguards 1, 4 and 6 do not depend on it. In Rovo, a page is never written without the user confirming it.
 
@@ -146,6 +148,7 @@ The detector matches known phrasings (`tests/untrusted.test.js` lists the ones i
 | Scope | Why |
 | --- | --- |
 | `read:jira-work` | Search issues (`/rest/api/3/search/jql`), read one issue with its changelog, read remote links |
+| `write:jira-work` | After a publish, add or refresh one link on the epic to the briefing page (`POST /rest/api/3/issue/{key}/remotelink`). Nothing else in Jira is changed |
 | `read:confluence-content.all` | CQL content search results with labels, version and a body excerpt (`/wiki/rest/api/content/search`) |
 | `read:confluence-space.summary` | Pages are read with `expand=space` and created by space key. Confluence documents the content scopes as not a substitute for this one |
 | `search:confluence` | CQL content search for title, mention and text discovery |
@@ -156,6 +159,9 @@ The detector matches known phrasings (`tests/untrusted.test.js` lists the ones i
 | `read:graph:issue:jira` | Teamwork Graph: Jira work item to goals, and to related work items (`jiraWorkItemHierarchy`) |
 | `read:graph:goal:atlassian` | Teamwork Graph: the goals returned by `jiraWorkItemGoals` |
 | `read:graph:page:confluence` | Teamwork Graph: linked Confluence pages |
+| `read:graph:pull-request:external` | Teamwork Graph: pull requests linked to an issue (`jiraWorkItemDevelopmentArtifacts`) |
+| `read:graph:build:external` | Teamwork Graph: builds linked to an issue |
+| `read:graph:deployment:external` | Teamwork Graph: deployments linked to an issue |
 
 `read:graph:project:jira` was removed because no query reads Jira projects. If you register a persisted Teamwork Graph query that traverses other object types, add the matching `read:graph:*` scope. A missing graph scope does not raise an error, results are just left out, and the briefing lists the Teamwork Graph under evidence limits.
 

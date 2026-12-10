@@ -211,6 +211,33 @@ export function getWorkItemHierarchy(workItemAri, deps = {}) {
 }
 
 /**
+ * Pull requests, builds and deployments linked to a Jira work item by a connected tool (GitHub,
+ * Bitbucket, a CI system). Curated field `jiraWorkItemDevelopmentArtifacts`; its node is the union
+ * `JiraWorkItemDevelopmentArtifactsResponse` (branches, commits, designs and repositories are not
+ * asked for). Needs read:graph:pull-request:external, read:graph:build:external and
+ * read:graph:deployment:external; without a scope that kind just comes back empty.
+ * `state` is a String on builds and an enum on deployments, so GraphQL needs an alias for each
+ * (buildState, deploymentState); the schema test caught the conflict.
+ * @param {string} workItemAri For example `ari:cloud:jira:<cloudId>:issue/<numericIssueId>`.
+ * @param {object} [deps] Test hooks and `budget`.
+ * @returns {Promise<{ok: boolean, data: object[]|null, error: string|null}>}
+ */
+export function getDevelopmentArtifacts(workItemAri, deps = {}) {
+  const query = `
+    query ${operationName('developmentArtifacts')}($id: ID!, $after: String) {
+      jiraWorkItemDevelopmentArtifacts(id: $id, first: ${TWG_PAGE_SIZE}, after: $after) {
+        edges { node { __typename
+          ... on ExternalPullRequest { id status url lastUpdatedAt }
+          ... on ExternalBuild { id buildState: state url lastUpdatedAt }
+          ... on ExternalDeployment { id deploymentState: state url lastUpdatedAt environment { type } }
+        } }
+        pageInfo { hasNextPage endCursor }
+      }
+    }`;
+  return twgPaged('developmentArtifacts', query, { id: workItemAri }, (data) => data.jiraWorkItemDevelopmentArtifacts, deps);
+}
+
+/**
  * Run a persisted Cypher query by key (registered once by a person, see docs/manual-steps.md).
  * Each result row returns its ARIs, which is all discovery needs. `CypherQueryResultNode.id`
  * is documented and checked against the saved schema.

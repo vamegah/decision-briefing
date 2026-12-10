@@ -431,6 +431,29 @@ export async function getRemoteLinks(key) {
     .filter((link) => link.url);
 }
 /**
+ * Add (or refresh) a link on a Jira issue to the briefing page, so people find the briefing from
+ * the epic. POST /rest/api/3/issue/{key}/remotelink with a fixed `globalId` per page: Jira then
+ * updates the existing link instead of adding a second one on every publish. Runs as the user,
+ * so it needs that user's permission to link issues (write:jira-work scope).
+ * @param {{issueKey: string, pageId: string, pageUrl: string, title: string}} args The epic and the published page.
+ * @returns {Promise<{id: number|null}>} The remote link id.
+ */
+export async function linkBriefingToIssue({ issueKey, pageId, pageUrl, title }) {
+  if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(String(issueKey))) throw new Error(`"${String(issueKey).slice(0, 20)}" is not a Jira issue key.`);
+  if (!/^https:\/\//.test(String(pageUrl))) throw new Error('The briefing page has no absolute URL to link to.');
+  const response = await api.asUser().requestJira(route`/rest/api/3/issue/${String(issueKey)}/remotelink`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      globalId: `decision-briefing:confluence-page:${String(pageId)}`,
+      relationship: 'Decision briefing',
+      object: { url: pageUrl, title, summary: 'Green, Amber and Red briefing published by Decision Briefing Agent' }
+    })
+  });
+  const data = await readJson(response, `Jira remote link on ${issueKey}`);
+  return { id: data?.id ?? null };
+}
+/**
  * Remove tags and common entities from Confluence storage HTML to get plain text.
  * @param {string} html Storage-format HTML.
  * @returns {string} Plain text.

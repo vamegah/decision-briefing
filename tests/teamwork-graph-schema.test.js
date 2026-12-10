@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildSchema, parse, validate } from 'graphql';
-import { getLinkedConfluencePages, getWorkItemGoals, getWorkItemHierarchy, runPersistedQuery } from '../src/services/teamwork-graph.js';
+import { getDevelopmentArtifacts, getLinkedConfluencePages, getWorkItemGoals, getWorkItemHierarchy, runPersistedQuery } from '../src/services/teamwork-graph.js';
 
 const schema = buildSchema(readFileSync(new URL('./fixtures/twg-schema.graphql', import.meta.url), 'utf8'));
 
@@ -32,7 +32,8 @@ const queries = {
   'goals linked to a work item': (deps) => getWorkItemGoals('ari:cloud:jira:c:issue/1', deps),
   'pages linked from a page': (deps) => getLinkedConfluencePages('ari:cloud:confluence:c:page/1', deps),
   'persisted Cypher query': (deps) => runPersistedQuery('key', {}, deps),
-  'work items related to a work item': (deps) => getWorkItemHierarchy('ari:cloud:jira:c:issue/1', deps)
+  'work items related to a work item': (deps) => getWorkItemHierarchy('ari:cloud:jira:c:issue/1', deps),
+  'development artifacts of a work item': (deps) => getDevelopmentArtifacts('ari:cloud:jira:c:issue/1', deps)
 };
 
 for (const [name, run] of Object.entries(queries)) {
