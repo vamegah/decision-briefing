@@ -56,14 +56,25 @@ function lozenge(status, text = status) {
   return `<ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">${colour}</ac:parameter><ac:parameter ac:name="title">${escapeHtml(text)}</ac:parameter></ac:structured-macro>`;
 }
 /**
- * Wrap content in a Confluence panel macro.
+ * Panel colours for each section: a strong title bar and border, a light tint behind the items.
+ * Fixed values from this file only (never from source text).
+ */
+const PANEL_COLOURS = {
+  RED: { border: '#c53030', title: '#c53030', titleText: '#ffffff', background: '#fff5f5' },
+  AMBER: { border: '#b7791f', title: '#f6ad55', titleText: '#1a202c', background: '#fffaf0' },
+  GREEN: { border: '#16803c', title: '#16803c', titleText: '#ffffff', background: '#f0fff4' }
+};
+/**
+ * Wrap content in a Confluence panel macro, tinted for the section's status.
  * @param {string} title Panel title (escaped here).
- * @param {string} colour Border colour such as "#c53030". Must be a fixed value from this file.
+ * @param {"GREEN"|"AMBER"|"RED"} status Section status; picks the colours from PANEL_COLOURS.
  * @param {string} body Already-escaped storage-format body.
  * @returns {string}
  */
-function panel(title, colour, body) {
-  return `<ac:structured-macro ac:name="panel"><ac:parameter ac:name="title">${escapeHtml(title)}</ac:parameter><ac:parameter ac:name="borderColor">${colour}</ac:parameter><ac:rich-text-body>${body}</ac:rich-text-body></ac:structured-macro>`;
+function panel(title, status, body) {
+  const colours = PANEL_COLOURS[status];
+  const parameter = (name, value) => `<ac:parameter ac:name="${name}">${value}</ac:parameter>`;
+  return `<ac:structured-macro ac:name="panel">${parameter('title', escapeHtml(title))}${parameter('borderColor', colours.border)}${parameter('titleBGColor', colours.title)}${parameter('titleColor', colours.titleText)}${parameter('bgColor', colours.background)}<ac:rich-text-body>${body}</ac:rich-text-body></ac:structured-macro>`;
 }
 /**
  * Wrap content in a collapsed "expand" macro (the "Show more" arrow).
@@ -83,11 +94,6 @@ function mark(n) {
   return n ? `[${n}]` : '';
 }
 /**
- * Render one fully shown item.
- * @param {object} item Briefing item.
- * @returns {string} A list item.
- */
-/**
  * The owner of an item. When only an account id is known (pages read through Confluence v2
  * carry no name), a Confluence user mention is written instead: Confluence shows the person's
  * current name, and the app never has to store or look up a name.
@@ -101,10 +107,17 @@ function renderOwner(item) {
   }
   return escapeHtml(item.owner || 'Not identified');
 }
-function renderItem(item) {
+/**
+ * Render one fully shown item, starting with its status label.
+ * @param {object} item Briefing item.
+ * @param {"GREEN"|"AMBER"|"RED"} status The section the item is in.
+ * @returns {string} A list item.
+ */
+function renderItem(item, status) {
   const link = safeUrl(item.url);
   const source = link ? `<a href="${escapeHtml(link)}">${escapeHtml(item.sourceType)} source</a>` : `${escapeHtml(item.sourceType)} (no link available)`;
-  return `<li><strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/>${item.flagged ? '<em>Warning:</em> this source contains text that looks like instructions to an AI. The app treated it as data and did not act on it.<br/>' : ''}<em>Owner:</em> ${renderOwner(item)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
+  // Every item starts with its own status label, so it keeps its colour when copied elsewhere.
+  return `<li>${lozenge(status)} <strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/>${item.flagged ? '<em>Warning:</em> this source contains text that looks like instructions to an AI. The app treated it as data and did not act on it.<br/>' : ''}<em>Owner:</em> ${renderOwner(item)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
 }
 /**
  * Render one section: heading, count lozenge, the visible items and the compact overflow.
@@ -115,8 +128,8 @@ function renderItem(item) {
  * @param {boolean} withOverflow False drops the overflow list (used when the page is too long).
  * @returns {string}
  */
-function renderSection(heading, status, colour, section, withOverflow) {
-  const rows = section.items.length ? `<ul>${section.items.map(renderItem).join('')}</ul>` : '<p>No verified items found.</p>';
+function renderSection(heading, status, section, withOverflow) {
+  const rows = section.items.length ? `<ul>${section.items.map((item) => renderItem(item, status)).join('')}</ul>` : '<p>No verified items found.</p>';
   let more = '';
   if (section.more) {
     const listed = withOverflow ? section.overflow : [];
@@ -124,7 +137,7 @@ function renderSection(heading, status, colour, section, withOverflow) {
     const note = section.more > listed.length ? `<p>${section.more - listed.length} more not listed.</p>` : '';
     more = expand(`Show ${section.more} more`, `${list}${note}`);
   }
-  return `<h2>${escapeHtml(heading)} ${lozenge(status, String(section.total))}</h2>${panel(heading, colour, rows + more)}`;
+  return `<h2>${escapeHtml(heading)} ${lozenge(status, String(section.total))}</h2>${panel(heading, status, rows + more)}`;
 }
 /**
  * Render the "Changed since last briefing" section.
@@ -183,9 +196,9 @@ function build(briefing, { overflow, maxSources }) {
     `<ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Executive summary</ac:parameter><ac:rich-text-body><p><strong>${escapeHtml(summary.verdict)}</strong></p>${decisions}</ac:rich-text-body></ac:structured-macro>`,
     goals,
     renderChanged(briefing.changedSince),
-    renderSection('RED — DECISION NEEDED', 'RED', '#c53030', briefing.sections.red, overflow),
-    renderSection('AMBER — WATCH', 'AMBER', '#b7791f', briefing.sections.amber, overflow),
-    renderSection('GREEN — READY', 'GREEN', '#16803c', briefing.sections.green, overflow),
+    renderSection('RED — DECISION NEEDED', 'RED', briefing.sections.red, overflow),
+    renderSection('AMBER — WATCH', 'AMBER', briefing.sections.amber, overflow),
+    renderSection('GREEN — READY', 'GREEN', briefing.sections.green, overflow),
     matches,
     `<h2>Sources</h2><ol>${sources}</ol>`,
     '<h2>Evidence limits</h2>',
