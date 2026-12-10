@@ -2,6 +2,39 @@
 
 Atlassian Forge Rovo agent and MCP tools for evidence-based milestone briefings from Jira and Confluence.
 
+Ask "Brief me on the Q1 campaign launch." The agent finds the milestone's Jira epic, its linked Confluence pages and its Teamwork Graph goals, checks blockers, dependencies, due dates and Legal and Finance approval labels, and answers with a one-page briefing: **Red** (decision needed), **Amber** (watch) and **Green** (ready), every item cited, each with a one-line "what changed". On request it publishes the briefing as a Confluence page and keeps it up to date.
+
+**Boundary:** a briefing is a summary of evidence, not a decision. Missing evidence is shown as a gap, never as approval.
+
+## Judge quick start
+
+> Status: every step below was run live on a Forge demo site (Rovo, Jira, Confluence) on 2026-12-10, including MCP calls from an external client and a second user with less access. Results: `TASKS.md` sections 1 and 7.
+
+**Installation link:** _added after the production deployment and sharing setup_. Install it on **Confluence and Jira**, on the same site.
+
+**What you need:**
+
+- **Rovo enabled on the site.** Free sites do not include Rovo (Atlassian lists it for Standard, Premium and Enterprise). A Forge demo site (`forge site provision`) includes it.
+- Jira and Confluence on the same site, and admin rights to install the app. The app asks for Teamwork Graph scopes (a Preview API); if the installation is refused, install as an organization admin.
+- **Demo data:** an epic with tasks and labelled Confluence pages. Create it in about 10 minutes with [docs/demo-data.md](docs/demo-data.md).
+- An **organization admin**, only for the optional MCP step.
+
+**Try it:**
+
+1. **Brief.** In Rovo, choose **Decision Briefing Agent** and ask `Brief me on the Q1 campaign launch.` *Expected:* Red: the overdue press kit, the blocked promo-code task, and Legal (`legal-rejected` beats `legal-approved`). Amber: Finance (`finance-pending`) and on-track tasks. Green: the Done task. Each item has a `[n]` citation; **Linked goals** lists any goal linked in the Teamwork Graph.
+2. **Publish.** Ask `Create a decision briefing for the Q1 campaign launch in space <KEY>`, with a space key you can create pages in. *Expected:* a page "Decision Briefing: Q1 campaign launch" with the summary, the three sections, Sources and Evidence limits. Without a space key the agent asks for one and publishes nothing.
+3. **Change something, publish again.** Move a task to Done, then repeat step 2. *Expected:* the **same** page gets a new version; no second page is created.
+4. **Ask what changed.** `What changed since the last launch briefing?` *Expected:* the task you moved.
+5. **Permissions (optional).** Restrict one labelled page to yourself and brief as another user. *Expected:* that page, and what it says, never appear in their briefing.
+6. **MCP (optional).** Have an org admin turn on the app's tools (**admin.atlassian.com > Apps > Sites > your site > Connected apps > Decision Briefing Agent > View app details > Tools**), then follow [skills/decision-briefing/SKILL.md](skills/decision-briefing/SKILL.md) to connect a client to `https://mcp.atlassian.com/forge/2d35d0bf-9f06-42d6-b5c9-a14a39faeac1`. *Expected:* four tools; `check-blockers` returns the same briefing.
+
+**Known limits:**
+
+- Discovery follows links and issue-key mentions; items found by text search alone are listed separately as possible matches.
+- The Teamwork Graph is a Preview API; an empty result is reported under Evidence limits, and the rest of the briefing still works.
+- Saved snapshots expire after 365 days. If they all have, the next publish creates a new page.
+- Publishing uses only a space key the user typed. MCP clients are told so in the tool description, but cannot be forced.
+
 ## Prerequisites
 - Node.js 24.x
 - npm

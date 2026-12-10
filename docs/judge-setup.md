@@ -10,9 +10,8 @@ How to install and try the Decision Briefing Agent on an Atlassian Cloud site yo
 
 ## Install
 
-Use the sharing link from the Devpost submission (a Forge distribution link) and choose your site. Install on Confluence first, then Jira. The app asks for these scopes (all listed with reasons in the README "Security notes"):
+Use the sharing link from the Devpost submission (a Forge distribution link) and choose your site. Install on Confluence first, then Jira. The app asks for the scopes listed, each with its reason, in the README "Security notes" scopes table.
 
-`read:jira-work`, `read:confluence-content.all`, `read:confluence-space.summary`, `search:confluence`, `write:confluence-content`, `storage:app`, `read:graph:issue:jira`, `read:graph:goal:atlassian`, `read:graph:page:confluence`.
 
 If you install from source instead, see the README "Validate and deploy".
 
