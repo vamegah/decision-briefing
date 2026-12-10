@@ -83,7 +83,7 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 
 - Discovery depends on links. Items found only by text search are labelled `text` and are the weakest evidence. The Teamwork Graph is a Preview API and runs only as the user; its field names are marked UNVERIFIED in `src/services/teamwork-graph.js` until a tunnel run on a real site confirms them.
 - Approval evidence comes from Confluence labels (see the label convention above). Page text is only a hint and never turns an item Green.
-- Briefing history is append-only per canonical milestone id and keeps the newest `MAX_SNAPSHOTS` snapshots. It is not an audit log.
+- Briefing history is append-only per canonical milestone id, keeps the newest `MAX_SNAPSHOTS` snapshots, and each snapshot expires after `SNAPSHOT_RETENTION_DAYS` (365) days. It is not an audit log.
 - Jira and Confluence searches follow pagination only up to `JIRA_PAGE_CAP` and `CONFLUENCE_PAGE_CAP` pages. When a cap is hit, the briefing says so under evidence limits.
 - Page creation uses the Confluence storage-format endpoint. The Forge app must be installed with create-page permission in the target space.
 
@@ -118,5 +118,5 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 - One structured briefing object (summary, ranked Green/Amber/Red sections, changed since last briefing, numbered citations, evidence limits) is the single source for both the Confluence page and the agent's answer.
 - Each section shows at most `MAX_ITEMS_PER_SECTION` items in full; the rest are counted and listed compactly inside an "expand" macro. The page is kept under `MAX_PAGE_CHARS`, and any cut is stated under "Evidence limits".
 - Publishing: `PUBLISH_MODE` in `src/config.js` is `update` (default: one page per milestone, updated in place; Confluence page history is the archive) or `new` (a time-stamped page per run).
-- History: each published briefing stores a snapshot in app storage under the canonical milestone id (`epic:KEY` or `page:ID`), so renaming the milestone text keeps the baseline. The newest `MAX_SNAPSHOTS` are kept. Use `since` (a date such as 2026-12-01) on recent-changes or generate-briefing to compare against the saved briefing from that date.
+- History: each published briefing stores a snapshot in app storage under the canonical milestone id (`epic:KEY` or `page:ID`), so renaming the milestone text keeps the baseline. The newest `MAX_SNAPSHOTS` are kept, and each expires 365 days after it is written (a Forge storage TTL; reads also ignore older snapshots, because Forge can delete up to 48 hours late and snapshots saved before the TTL was added never expire). If every snapshot for a milestone has expired, the next publish creates a new page instead of updating the old one. Use `since` (a date such as 2026-12-01) on recent-changes or generate-briefing to compare against the saved briefing from that date.
 - Large epics: Jira and Confluence searches follow their pagination up to `JIRA_PAGE_CAP` / `CONFLUENCE_PAGE_CAP` pages. Page bodies are never kept in full, only a short excerpt, labels and the issue keys named on the page.

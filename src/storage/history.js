@@ -13,6 +13,10 @@
  *    user typed. Renaming the milestone ("Q1 launch" -> "Q1 campaign launch")
  *    still finds the same history as long as the seed is the same.
  *  - BOUNDED. After a save, snapshots beyond MAX_SNAPSHOTS are deleted, oldest first.
+ *  - EXPIRING. Each snapshot is written with a TTL of SNAPSHOT_RETENTION_DAYS, so
+ *    Forge deletes it after a year. Forge may delete expired data up to 48 hours late,
+ *    and snapshots written before the TTL existed never expire, so reads also ignore
+ *    any snapshot older than the retention period.
  *  - LEGACY READ. Older versions stored ONE key per normalized milestone text
  *    (`briefing:<normalized-text>`). We can still read it so an existing
  *    baseline is not lost. We never write that key any more.
@@ -26,9 +30,24 @@
  */
 import { randomBytes } from 'node:crypto';
 import { kvs, WhereConditions } from '@forge/kvs';
-import { MAX_SNAPSHOTS } from '../config.js';
+import { MAX_SNAPSHOTS, SNAPSHOT_RETENTION_DAYS } from '../config.js';
 /** kvs.query returns at most 20 results per call. */
 const QUERY_PAGE_SIZE = 20;
+
+const DAY_IN_MS = 86400000;
+
+/**
+ * True when a snapshot is still inside the retention period. A snapshot whose
+ * generatedAt cannot be read is kept (it may be a legacy record) rather than hidden.
+ * @param {object} snapshot Saved snapshot (needs generatedAt).
+ * @param {Date} now The current time.
+ * @returns {boolean}
+ */
+export function isWithinRetention(snapshot, now = new Date()) {
+  const writtenAt = Date.parse(snapshot?.generatedAt);
+  if (Number.isNaN(writtenAt)) return true;
+  return now.getTime() - writtenAt <= SNAPSHOT_RETENTION_DAYS * DAY_IN_MS;
+}
 /**
  * The common start of every snapshot key for one milestone.
  * @param {string} milestoneId Canonical id, for example "epic:MKT-1".
@@ -52,7 +71,7 @@ function legacyKey(milestone) {
  * @param {object} store The kvs object (or a fake with the same methods).
  * @returns {Promise<{key: string, value: object}[]>} Snapshots sorted by generatedAt, newest first.
  */
-async function listSnapshots(milestoneId, store) {
+async function listSnapshots(milestoneId, store, now = new Date()) {
   const found = [];
   let cursor;
   do {
@@ -64,6 +83,8 @@ async function listSnapshots(milestoneId, store) {
   } while (cursor);
   return found
     .filter((entry) => entry.value && typeof entry.value === 'object')
+    // Hide snapshots past the retention period (see the EXPIRING note above).
+    .filter((entry) => isWithinRetention(entry.value, now))
     .sort((a, b) => String(b.value.generatedAt || '').localeCompare(String(a.value.generatedAt || '')) || b.key.localeCompare(a.key));
 }
 /**
@@ -88,7 +109,7 @@ export async function getPreviousBriefing(milestoneId, { sinceDate, legacyMilest
   // Nothing under the canonical id: try the old single-key format once.
   if (legacyMilestone) {
     const legacy = await store.get(legacyKey(legacyMilestone));
-    if (legacy && fits(legacy)) return legacy;
+    if (legacy && fits(legacy) && isWithinRetention(legacy)) return legacy;
   }
   return null;
 }
@@ -129,6 +150,9 @@ export async function saveBriefing(milestoneId, briefing, { milestone, issues = 
     approvals: approvals.map((approval) => ({ team: approval.team, state: approval.state, status: approval.status, labels: approval.evidence?.labels || [], pageId: approval.evidence?.pageId || null, version: approval.evidence?.version ?? null })),
     // Page versions: a version bump means someone edited the page.
     pages: pages.map((page) => ({ id: page.id, title: page.title, version: page.version ?? null, labels: page.labels || [] }))
+  }, {
+    // Forge deletes the snapshot after the retention period.
+    ttl: { value: SNAPSHOT_RETENTION_DAYS, unit: 'DAYS' }
   });
   await prune(milestoneId, store);
   return key;
