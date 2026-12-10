@@ -106,12 +106,14 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 | --- | --- | --- | --- |
 | Legal | `legal-approved` | `legal-rejected` | `legal-pending` |
 | Finance | `finance-approved` | `finance-rejected` | `finance-pending` |
+| Any other team you ask for | `<team>-approved` | `<team>-rejected` | `<team>-pending` |
 
 - Only an `-approved` label makes an item Green. `-rejected` is Red. `-pending` is Amber.
 - A sentence such as "Legal has not approved the copy" is a hint. It is shown Amber with the quoted sentence.
 - If a team has no label and no text, the briefing shows Amber "No approval record for Legal" (or Finance). Missing evidence is never read as approval.
 - Confluence does not report who added a label, so the briefing records what it observed: the label, the page version, the last editor and the time.
-- The conventions live in `src/config.js` (`APPROVAL_LABELS`).
+- **Other teams.** Legal and Finance are checked by default. Ask for other teams in the request, for example "Brief me on the Q1 launch; check Legal, Finance and Security approval". The agent passes them as `approvalTeams` to check-blockers and generate-briefing. The list replaces the default, so name every team you want (at most 6). A name with spaces becomes hyphens: "Brand review" uses `brand-review-approved`. The same rules apply to every team: only `-approved` is Green, and page text is never more than an Amber hint.
+- The conventions live in `src/config.js` (`EXPECTED_APPROVERS`, `approvalLabelsFor`).
 ## How the evidence works
 
 - **Discovery** follows explicit relationships first (epic children, issue links, Jira remote links, pages that name an issue key, pages with the epic's labels), then the Teamwork Graph (related work items, linked pages, goals), then text search. Every item says how it was found. With a real seed, text-only hits are listed apart as possible matches and never counted. The Teamwork Graph queries are validated against the live schema in the tests and returned a linked goal live; an empty graph answer is reported under Evidence limits.

@@ -4,6 +4,7 @@ import {
 } from './services/briefing.js';
 import { classifyIssue, buildDecisionBriefing } from './domain/decision-engine.js';
 import { resolveSeed, discoverLinkedWork } from './services/discovery.js';
+import { readApprovalTeams } from './domain/approval-teams.js';
 /**
  * Read the optional seed key (an exact epic key or Confluence page id) from the action input.
  * @param {{seedKey?: string}} payload Raw action input from Rovo.
@@ -132,7 +133,8 @@ export async function checkBlockers(payload) {
     payload,
     async () => {
       const milestone = requireMilestone(payload);
-      const evidence = await collectEvidence(milestone, undefined, { seedKey: readSeedKey(payload), cloudId: readCloudId(payload) });
+      const approvalTeams = readApprovalTeams(payload?.approvalTeams);
+      const evidence = await collectEvidence(milestone, undefined, { seedKey: readSeedKey(payload), cloudId: readCloudId(payload), approvalTeams });
       if (evidence.needsInput) return evidence;
       const { issues, approvals } = evidence;
       const classified = issues.map((issue) => ({
@@ -145,7 +147,8 @@ export async function checkBlockers(payload) {
       const watch = classified.filter(
         (issue) => issue.decisionStatus === 'AMBER'
       );
-      // Approval gaps: every expected team (Legal, Finance) whose approval is not confirmed by a label.
+      // Approval gaps: every expected team (Legal and Finance unless the request named others)
+      // whose approval is not confirmed by a label.
       const approvalGaps = approvals.filter(
         (approval) => approval.status !== 'GREEN'
       );
@@ -154,6 +157,7 @@ export async function checkBlockers(payload) {
         blockers,
         watch,
         approvalGaps,
+        approvalTeams,
         totals: {
           issues: issues.length,
           blockers: blockers.length,
@@ -213,6 +217,8 @@ export async function generateBriefing(payload) {
     payload,
     async () => {
       const milestone = requireMilestone(payload);
+      // Checked before anything else, so a bad team name never leaves a half-done publish.
+      const approvalTeams = readApprovalTeams(payload?.approvalTeams);
       const spaceKey = String(payload?.spaceKey || '').trim();
       if (!spaceKey) {
         return {
@@ -230,7 +236,8 @@ export async function generateBriefing(payload) {
         sinceDays: readSinceDays(payload),
         since: readSince(payload),
         seedKey: readSeedKey(payload),
-        cloudId: readCloudId(payload)
+        cloudId: readCloudId(payload),
+        approvalTeams
       });
     }
   );

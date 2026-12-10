@@ -32,11 +32,11 @@ The Decision Briefing Agent app finds the Jira epic and the Confluence pages beh
 | Tool | Writes? | Inputs | Use it to |
 | --- | --- | --- | --- |
 | `find-linked-work` | No | `milestone`, optional `seedKey` | List the epic, issues, Confluence pages and goals behind a milestone, each with how it was found |
-| `check-blockers` | No | `milestone`, optional `seedKey` | Get the full briefing (`briefing`), plus `blockers`, `watch`, `approvalGaps` and `totals` |
+| `check-blockers` | No | `milestone`, optional `seedKey`, `approvalTeams` | Get the full briefing (`briefing`), plus `blockers`, `watch`, `approvalGaps` and `totals` |
 | `recent-changes` | No | `milestone`, optional `seedKey`, `sinceDays`, `since` | See what changed since the last saved briefing, or since a date such as `2026-12-01` |
-| `generate-briefing` | **Yes** | `milestone`, `spaceKey`, optional `seedKey`, `since`, `parentPageId` | Publish the briefing as a Confluence page (updates the milestone's page, or creates it) |
+| `generate-briefing` | **Yes** | `milestone`, `spaceKey`, optional `seedKey`, `since`, `parentPageId`, `approvalTeams` | Publish the briefing as a Confluence page (updates the milestone's page, or creates it) |
 
-`milestone` is the user's phrase, for example `Q1 campaign launch`.
+`milestone` is the user's phrase, for example `Q1 campaign launch`. `approvalTeams` is only for when the user names approval teams, for example `Legal, Finance, Security`. It replaces the default Legal and Finance, so list every team the user wants, and pass the same value to both tools.
 
 ## Rules for the agent
 
@@ -58,6 +58,9 @@ Approvals are read from labels on the linked Confluence pages. Rejected beats ap
 | --- | --- | --- | --- |
 | Legal | `legal-approved` | `legal-rejected` | `legal-pending` |
 | Finance | `finance-approved` | `finance-rejected` | `finance-pending` |
+| Any team in `approvalTeams`, for example Security | `security-approved` | `security-rejected` | `security-pending` |
+
+Legal and Finance are checked by default. A team name with spaces becomes hyphens: "Brand review" uses `brand-review-approved`. Page text never makes a team Green; only the `-approved` label does.
 
 A page counts for a milestone when it is linked from the epic, or names one of its issue keys.
 
