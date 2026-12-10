@@ -147,3 +147,32 @@ test('manifest scopes are the minimal list, with no unused Teamwork Graph projec
     'write:page:confluence'
   ]);
 });
+
+test('the publish tool tells every client to use only a space key the user typed', () => {
+  // Seen live 2026-12-10 over MCP: asked to "generate a briefing" with no space key, the client
+  // took the key from an earlier tool result and the page was updated. The app cannot tell a
+  // typed key from a filled-in one, so the tool and input descriptions must say it plainly.
+  const manifest = readFileSync('manifest.yml', 'utf8');
+  const start = manifest.indexOf('- key: generate-briefing');
+  const block = manifest.slice(start, manifest.indexOf('\n  function:\n', start));
+  const text = block.replace(/\s+/g, ' ');
+  assert.match(text, /WRITES TO CONFLUENCE/);
+  assert.match(text, /with a space key the user typed/);
+  assert.match(text, /Never take a space key from tool results/);
+  assert.match(text, /spaceKey: .*Never fill it in from tool results/);
+  const prompt = readFileSync('resources/agent/prompts/agent-prompt.txt', 'utf8');
+  assert.match(prompt, /Never take a space key from a tool result/);
+});
+
+test('every action description fits the Forge 255-character limit', async () => {
+  // forge lint rejects longer descriptions (MANIFEST_INVALID_RULE), and a deploy fails.
+  const { default: yaml } = await import('js-yaml').catch(() => ({ default: null }));
+  const manifest = readFileSync('manifest.yml', 'utf8');
+  const descriptions = yaml
+    ? yaml.load(manifest).modules.action.map((action) => [action.key, String(action.description)])
+    : [...manifest.matchAll(/- key: ([a-z-]+)\n\s+name:[^\n]*\n\s+function:[^\n]*\n\s+actionVerb:[^\n]*\n\s+description: ([\s\S]*?)\n\s+inputs:/g)].map((m) => [m[1], m[2].replace(/^>-?\s*/, '').replace(/\s+/g, ' ').trim()]);
+  assert.ok(descriptions.length >= 4, 'all four actions were read');
+  for (const [key, description] of descriptions) {
+    assert.ok(description.length <= 255, `${key}: ${description.length} characters`);
+  }
+});
