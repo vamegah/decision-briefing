@@ -134,7 +134,7 @@ export async function getPublishedPage(milestoneId, { store = kvs } = {}) {
  *   `issues` and `pages` are the normalized evidence; `approvals` come from evaluateApprovals.
  * @returns {Promise<string>} The key that was written.
  */
-export async function saveBriefing(milestoneId, briefing, { milestone, issues = [], pages = [], approvals = [], pageId, pageUrl, store = kvs } = {}) {
+export async function saveBriefing(milestoneId, briefing, { milestone, issues = [], pages = [], approvals = [], pageId, pageUrl, pageVersion, store = kvs } = {}) {
   const generatedAt = briefing.generatedAt || new Date().toISOString();
   const key = `${prefixFor(milestoneId)}${generatedAt}-${randomBytes(4).toString('hex')}`;
   await store.set(key, {
@@ -145,6 +145,8 @@ export async function saveBriefing(milestoneId, briefing, { milestone, issues = 
     counts: briefing.counts || null,
     pageId: pageId ? String(pageId) : null,
     pageUrl: pageUrl || null,
+    // The briefing page's Confluence version after this publish: the next briefing links to it.
+    pageVersion: Number.isInteger(pageVersion) ? pageVersion : null,
     // Personal data: the snapshot keeps the assignee's Atlassian account id, never a display
     // name or email, and the next briefing reads the current name from Jira as the user.
     issueSnapshot: issues.map((issue) => ({ key: issue.key, summary: issue.summary, status: issue.status, priority: issue.priority, assigneeId: issue.assigneeId ?? null, dueDate: issue.dueDate, updated: issue.updated })),

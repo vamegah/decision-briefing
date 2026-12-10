@@ -255,6 +255,9 @@ export function normalizePage(page) {
     truncated: fullText.length > text.length,
     version: page.version?.number ?? null,
     lastEditor: page.version?.by?.displayName || null,
+    // The account id is kept when no name is available (pages read through v2): the briefing
+    // page shows it as a Confluence user mention, which Confluence renders as the current name.
+    lastEditorId: page.version?.by?.accountId || null,
     changedAt: page.version?.when || null,
     owner: page.version?.by?.displayName || null,
     url: page._links?.webui ? `${page._links.base || ''}${page._links.webui}` : null
@@ -272,7 +275,7 @@ export function fromV2Page(page) {
   return {
     id: page.id,
     title: page.title,
-    version: { number: page.version?.number ?? null, when: page.version?.createdAt || null, by: null },
+    version: { number: page.version?.number ?? null, when: page.version?.createdAt || null, by: page.version?.authorId ? { accountId: page.version.authorId } : null },
     metadata: { labels: { results: page.labels?.results || [] } },
     body: { storage: { value: page.body?.storage?.value || '' } },
     _links: { base: page._links?.base, webui: page._links?.webui }

@@ -15,6 +15,7 @@
  * LENGTH: the result is kept under MAX_PAGE_CHARS (see shrinkToFit).
  */
 import { MAX_PAGE_CHARS } from '../config.js';
+import { isAccountId } from './confluence-links.js';
 /**
  * Escape characters that are special in HTML so source text cannot inject markup.
  * @param {string} [value] Raw text.
@@ -86,10 +87,24 @@ function mark(n) {
  * @param {object} item Briefing item.
  * @returns {string} A list item.
  */
+/**
+ * The owner of an item. When only an account id is known (pages read through Confluence v2
+ * carry no name), a Confluence user mention is written instead: Confluence shows the person's
+ * current name, and the app never has to store or look up a name.
+ * @param {{owner?: string, ownerAccountId?: string}} item
+ * @returns {string} Storage-format HTML.
+ */
+function renderOwner(item) {
+  const unnamed = !item.owner || item.owner === 'Not identified';
+  if (unnamed && isAccountId(item.ownerAccountId)) {
+    return `<ac:link><ri:user ri:account-id="${item.ownerAccountId}" /></ac:link>`;
+  }
+  return escapeHtml(item.owner || 'Not identified');
+}
 function renderItem(item) {
   const link = safeUrl(item.url);
   const source = link ? `<a href="${escapeHtml(link)}">${escapeHtml(item.sourceType)} source</a>` : `${escapeHtml(item.sourceType)} (no link available)`;
-  return `<li><strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/><em>Owner:</em> ${escapeHtml(item.owner)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
+  return `<li><strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/><em>Owner:</em> ${renderOwner(item)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
 }
 /**
  * Render one section: heading, count lozenge, the visible items and the compact overflow.
@@ -118,10 +133,15 @@ function renderSection(heading, status, colour, section, withOverflow) {
  */
 function renderChanged(changedSince) {
   const rows = changedSince.items.length
-    ? `<ul>${changedSince.items.map((item) => `<li>${escapeHtml(item.text)} ${mark(item.citation)}</li>`).join('')}</ul>`
+    ? `<ul>${changedSince.items.map((item) => {
+      const compare = safeUrl(item.url);
+      return `<li>${escapeHtml(item.text)} ${mark(item.citation)}${compare ? ` <a href="${escapeHtml(compare)}">Compare versions</a>` : ''}</li>`;
+    }).join('')}</ul>`
     : '<p>No verified changes found.</p>';
   const more = changedSince.more ? `<p>${changedSince.more} more change(s) not listed.</p>` : '';
-  return `<h2>Changed since last briefing</h2><p>${escapeHtml(changedSince.summary)}</p>${rows}${more}`;
+  const version = safeUrl(changedSince.baseline?.versionUrl);
+  const baseline = version ? ` <a href="${escapeHtml(version)}">Open that briefing (version ${escapeHtml(String(changedSince.baseline.pageVersion))})</a>` : '';
+  return `<h2>Changed since last briefing</h2><p>${escapeHtml(changedSince.summary)}${baseline}</p>${rows}${more}`;
 }
 /**
  * Build the whole page from the briefing.

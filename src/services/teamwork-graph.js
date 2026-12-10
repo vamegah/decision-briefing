@@ -18,11 +18,12 @@
  *  - A missing Forge scope does NOT raise an error. The API just returns less
  *    data. An empty result is therefore "unknown", not "nothing is linked".
  *
- * UNVERIFIED until a `forge tunnel` run against a real site confirms them:
- *  - the selection sets below (the type names inside the `... on` fragments),
- *  - the shape of Confluence page ARIs (`ari:cloud:confluence:<cloudId>:page/<id>`).
- * If a name is wrong the query fails validation. This module then returns
- * `{ ok: false, error }` and discovery reports it as an evidence limitation.
+ * Verified: every query below is validated in tests/teamwork-graph-schema.test.js against the
+ * schema saved from a live site (tests/fixtures/twg-schema.graphql), and the goals query ran
+ * live on 2026-12-10 and returned a linked goal. If Atlassian changes the schema, a query can
+ * still fail validation; this module then returns `{ ok: false, error }` and discovery reports
+ * it as an evidence limitation. Refresh the fixture when the Teamwork Graph changelog
+ * announces a change.
  *
  * Nothing in this file ever throws. Every helper returns `{ ok, data, error }`.
  */
@@ -164,7 +165,8 @@ export function getWorkItemGoals(workItemAri, deps = {}) {
  * Its node is the union `ConfluencePageLinkedConfluencePagesResponse = ConfluencePage` (checked
  * against the live schema 2026-12-10). `pageId` is the plain numeric id, used when `id` is not a
  * page ARI.
- * @param {string} pageAri For example `ari:cloud:confluence:<cloudId>:page/<pageId>` (UNVERIFIED shape).
+ * @param {string} pageAri For example `ari:cloud:confluence:<cloudId>:page/<pageId>`. Discovery also
+ *   accepts the node's plain `pageId`, in case the ARI comes back in another shape.
  * @param {object} [deps] Test hooks.
  * @returns {Promise<{ok: boolean, data: object[]|null, error: string|null}>}
  */
@@ -182,7 +184,7 @@ export function getLinkedConfluencePages(pageAri, deps = {}) {
 /**
  * Run a persisted Cypher query by key (registered once by a person, see docs/manual-steps.md).
  * Each result row returns its ARIs, which is all discovery needs. `CypherQueryResultNode.id`
- * is documented, so no unverified type names are used here.
+ * is documented and checked against the saved schema.
  * @param {string} queryKey The key returned when the query was registered.
  * @param {object} queryParams Values for the `$param` placeholders in the Cypher text.
  * @param {object} [deps] Test hooks.

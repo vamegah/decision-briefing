@@ -187,7 +187,7 @@ export async function recentChanges(payload) {
       // (issue summaries, page titles, approval states) was written from another user's view
       // and may name items this user is not allowed to see, so it never goes to the agent.
       const baseline = previousBriefing
-        ? { generatedAt: previousBriefing.generatedAt || null, pageUrl: previousBriefing.pageUrl || null }
+        ? { generatedAt: previousBriefing.generatedAt || null, pageUrl: previousBriefing.pageUrl || null, pageVersion: previousBriefing.pageVersion ?? null }
         : null;
       return {
         milestone,
