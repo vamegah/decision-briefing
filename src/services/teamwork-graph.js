@@ -184,28 +184,30 @@ export function getLinkedConfluencePages(pageAri, deps = {}) {
   return twgPaged('linkedPages', query, { id: pageAri }, (data) => data.confluencePageLinkedConfluencePages, deps);
 }
 
-/** The relationship kinds discovery follows (the schema enum `JiraWorkItemHierarchyKind`). */
-export const HIERARCHY_KINDS = Object.freeze(['PARENT', 'CHILD', 'BLOCKS', 'BLOCKED_BY', 'LINKED']);
-
 /**
  * Jira work items related to a work item as parent, child, blocker, blocked item or issue link.
  * Curated field `jiraWorkItemHierarchy`; its node is the union
  * `JiraWorkItemHierarchyResponse = JiraWorkItem` (checked against the saved live schema). The
  * edge does not say which kind of relationship it is, so discovery only uses the keys and
  * then reads each work item from Jira.
+ *
+ * No `kinds` filter is sent. Without it the field returns every kind (parent, child, blocks,
+ * blocked by, linked), which is what discovery wants. With `kinds` the live API failed
+ * (production, 2026-12-10): "An operation is not implemented: In evaluation not implemented yet"
+ * from `graphStore/cypherQueryV2`, although the query is valid against the schema.
  * @param {string} workItemAri For example `ari:cloud:jira:<cloudId>:issue/<numericIssueId>`.
  * @param {object} [deps] Test hooks and `budget`.
  * @returns {Promise<{ok: boolean, data: object[]|null, error: string|null}>} Nodes with `id key summary webUrl issueId`.
  */
 export function getWorkItemHierarchy(workItemAri, deps = {}) {
   const query = `
-    query ${operationName('workItemHierarchy')}($id: ID!, $kinds: [JiraWorkItemHierarchyKind!], $after: String) {
-      jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: ${TWG_PAGE_SIZE}, after: $after) {
+    query ${operationName('workItemHierarchy')}($id: ID!, $after: String) {
+      jiraWorkItemHierarchy(id: $id, first: ${TWG_PAGE_SIZE}, after: $after) {
         edges { node { __typename ... on JiraWorkItem { id key summary webUrl issueId } } }
         pageInfo { hasNextPage endCursor }
       }
     }`;
-  return twgPaged('workItemHierarchy', query, { id: workItemAri, kinds: [...HIERARCHY_KINDS] }, (data) => data.jiraWorkItemHierarchy, deps);
+  return twgPaged('workItemHierarchy', query, { id: workItemAri }, (data) => data.jiraWorkItemHierarchy, deps);
 }
 
 /**
