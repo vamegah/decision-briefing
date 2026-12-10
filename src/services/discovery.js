@@ -257,7 +257,8 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
       const result = await ctx.getLinkedConfluencePages(`ari:cloud:confluence:${cloudId}:page/${source.id}`);
       if (!result.ok) { graphFailures.push(result.error); continue; }
       for (const node of result.data || []) {
-        const id = pageIdFromAri(node.id);
+        // `id` is normally the page ARI; `pageId` is the plain id the schema also offers.
+        const id = pageIdFromAri(node.id) || (/^\d+$/.test(String(node.pageId || '')) ? String(node.pageId) : null);
         graphRows += 1;
         if (!id || pages.has(id)) continue;
         const page = await safely(`Page ${id}`, () => ctx.getPage(id), null);
@@ -272,7 +273,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
       if (!goalResult.ok) graphFailures.push(goalResult.error);
       for (const goal of goalResult.data || []) {
         graphRows += 1;
-        goals.push({ id: goal.id || null, name: goal.name || null, discovery: { source: 'graph', via: `Teamwork Graph: goal linked to ${seed.key}` } });
+        goals.push({ id: goal.id || null, key: goal.key || null, name: goal.name || null, url: goal.url || null, discovery: { source: 'graph', via: `Teamwork Graph: goal linked to ${seed.key}` } });
       }
 
       // Optional persisted query: Confluence pages linked to the epic (needs manual registration).

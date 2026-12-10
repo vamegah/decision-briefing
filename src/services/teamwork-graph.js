@@ -142,7 +142,8 @@ export async function twgPaged(operation, query, variables, pickConnection, deps
 
 /**
  * Goals (Atlassian Goals) linked to a Jira work item. Curated field `jiraWorkItemGoals`.
- * UNVERIFIED: the `TownsquareGoal` fragment name and its `name` field.
+ * Its node is the union `JiraWorkItemGoalsResponse = AtlassianGoal` (checked against the live
+ * schema 2026-12-10; an earlier `TownsquareGoal` fragment failed validation).
  * @param {string} workItemAri For example `ari:cloud:jira:<cloudId>:issue/<numericIssueId>`.
  * @param {object} [deps] Test hooks.
  * @returns {Promise<{ok: boolean, data: object[]|null, error: string|null}>}
@@ -151,7 +152,7 @@ export function getWorkItemGoals(workItemAri, deps = {}) {
   const query = `
     query ${operationName('workItemGoals')}($id: ID!, $after: String) {
       jiraWorkItemGoals(id: $id, first: ${TWG_PAGE_SIZE}, after: $after) {
-        edges { node { __typename ... on TownsquareGoal { id name } } }
+        edges { node { __typename ... on AtlassianGoal { id key name url } } }
         pageInfo { hasNextPage endCursor }
       }
     }`;
@@ -160,7 +161,9 @@ export function getWorkItemGoals(workItemAri, deps = {}) {
 
 /**
  * Confluence pages linked from a page. Curated field `confluencePageLinkedConfluencePages`.
- * UNVERIFIED: the `ConfluencePage` fragment name and its `id` / `title` fields.
+ * Its node is the union `ConfluencePageLinkedConfluencePagesResponse = ConfluencePage` (checked
+ * against the live schema 2026-12-10). `pageId` is the plain numeric id, used when `id` is not a
+ * page ARI.
  * @param {string} pageAri For example `ari:cloud:confluence:<cloudId>:page/<pageId>` (UNVERIFIED shape).
  * @param {object} [deps] Test hooks.
  * @returns {Promise<{ok: boolean, data: object[]|null, error: string|null}>}
@@ -169,7 +172,7 @@ export function getLinkedConfluencePages(pageAri, deps = {}) {
   const query = `
     query ${operationName('linkedPages')}($id: ID!, $after: String) {
       confluencePageLinkedConfluencePages(id: $id, first: ${TWG_PAGE_SIZE}, after: $after) {
-        edges { node { __typename ... on ConfluencePage { id title } } }
+        edges { node { __typename ... on ConfluencePage { id pageId title } } }
         pageInfo { hasNextPage endCursor }
       }
     }`;

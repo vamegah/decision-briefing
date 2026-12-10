@@ -197,8 +197,11 @@ async function runConfluenceSearch(cql, { maxPages = CONFLUENCE_PAGE_CAP, report
  * @param {{report?: function(string): void}} [options] `report` receives truncation messages.
  * @returns {Promise<object[]>} Normalized pages (labels, version, editor and a bounded excerpt).
  */
+// Note for every CQL query below: CQL has no `status` field (Confluence answers 400
+// "No field exists with the name: 'status'"), and a CQL content search returns only
+// current, published pages by default, so no status condition is needed.
 export async function searchConfluence(milestone, { report } = {}) {
-  const cql = `type = page AND status = current AND text ~ "${escapeCql(milestone)}" ORDER BY lastmodified DESC`;
+  const cql = `type = page AND text ~ "${escapeCql(milestone)}" ORDER BY lastmodified DESC`;
   return runConfluenceSearch(cql, { maxPages: 2, report, label: 'Confluence text search' });
 }
 /**
@@ -312,7 +315,7 @@ export async function getPage(pageId) {
  * @returns {Promise<object[]>} Normalized pages.
  */
 export async function findPagesByTitle(phrase, limit = 5) {
-  const cql = `type = page AND status = current AND title ~ "${escapeCql(phrase)}" ORDER BY lastmodified DESC`;
+  const cql = `type = page AND title ~ "${escapeCql(phrase)}" ORDER BY lastmodified DESC`;
   const pages = await runConfluenceSearch(cql, { maxPages: 1, label: 'Confluence title search' });
   return pages.slice(0, limit);
 }
@@ -325,7 +328,7 @@ export async function findPagesByTitle(phrase, limit = 5) {
 export async function findPagesMentioningKeys(keys, { report } = {}) {
   const valid = keys.filter((key) => /^[A-Z][A-Z0-9_]*-\d+$/i.test(key));
   if (!valid.length) return [];
-  const cql = `type = page AND status = current AND (${valid.map((key) => `text ~ "${key}"`).join(' OR ')}) ORDER BY lastmodified DESC`;
+  const cql = `type = page AND (${valid.map((key) => `text ~ "${key}"`).join(' OR ')}) ORDER BY lastmodified DESC`;
   const pages = await runConfluenceSearch(cql, { maxPages: 2, report, label: 'Confluence mention search' });
   return pages.map((page) => {
     const named = new Set(page.issueKeys.map((key) => key.toUpperCase()));
