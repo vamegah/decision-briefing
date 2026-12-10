@@ -18,3 +18,14 @@ npm-debug.log*
 # OS / test output
 .DS_Store
 coverage/
+
+# Vendor and agent tooling. Kept out of the repository so the published code is the
+# entrant's own work (contest rules, section 4).
+AGENTS.md
+setup.ps1
+.agents/
+.claude/
+.codex/
+.gemini/
+.vscode/
+.mcp.json
