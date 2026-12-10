@@ -43,11 +43,18 @@ import {
   getWorkItemHierarchy,
   pageIdFromAri
 } from './teamwork-graph.js';
-import { APPROVAL_LABELS, BRIEFING_TITLE_PREFIX, MENTION_KEY_BATCH, MAX_POSSIBLE_MATCHES, SHARED_LABEL_CAP } from '../config.js';
+import { APPROVAL_STATES, BRIEFING_TITLE_PREFIX, MENTION_KEY_BATCH, MAX_POSSIBLE_MATCHES, SHARED_LABEL_CAP } from '../config.js';
 import { UNLIMITED } from './budget.js';
 
-/** Labels that never link an epic to pages: approval labels would pull in every approval page. */
-const NOT_SHARED = new Set(['blocked', ...Object.values(APPROVAL_LABELS).flatMap((team) => Object.values(team))]);
+/**
+ * True for a label that never links an epic to pages: "blocked", and any approval label of any
+ * team (`<team>-approved`, `-rejected`, `-pending`), which would pull in every approval page.
+ * @param {string} label Lower-case label.
+ * @returns {boolean}
+ */
+function notShared(label) {
+  return label === 'blocked' || APPROVAL_STATES.some((state) => label.endsWith(`-${state}`));
+}
 
 /** The real readers. Tests pass their own object with the same names. */
 export const defaultContext = Object.freeze({
@@ -278,7 +285,7 @@ export async function discoverLinkedWork(seed, options = {}, ctx = defaultContex
     // Confluence pages that carry one of the epic's own Jira labels (a shared label is a
     // deliberate tag by a person, so it counts as a link). Approval labels are left out.
     const sharedLabels = [...new Set((seed.issue?.labels || []).map((label) => String(label).toLowerCase()))]
-      .filter((label) => !NOT_SHARED.has(label));
+      .filter((label) => !notShared(label));
     const labelsUsed = sharedLabels.slice(0, SHARED_LABEL_CAP);
     if (sharedLabels.length > labelsUsed.length) {
       limitations.push(`Pages were searched for the first ${labelsUsed.length} of the ${sharedLabels.length} labels on ${seed.key}.`);

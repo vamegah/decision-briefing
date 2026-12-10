@@ -9,29 +9,34 @@
  */
 
 /**
- * Confluence labels that record a Legal or Finance decision on a page.
- * A team adds one of these labels to a page to say "this team has approved
- * (or rejected, or is still reviewing) the work". Labels are matched
- * case-insensitively by the code that reads them.
- */
-export const APPROVAL_LABELS = Object.freeze({
-  legal: Object.freeze({
-    approved: 'legal-approved',
-    rejected: 'legal-rejected',
-    pending: 'legal-pending'
-  }),
-  finance: Object.freeze({
-    approved: 'finance-approved',
-    rejected: 'finance-rejected',
-    pending: 'finance-pending'
-  })
-});
-
-/**
- * The teams whose approval a launch is expected to have.
- * A team in this list with no approval label is reported as missing evidence.
+ * The teams whose approval a launch is expected to have when the request names none.
+ * A team with no approval label is reported as missing evidence. A user can ask for other
+ * teams in one request (the `approvalTeams` input of check-blockers and generate-briefing).
  */
 export const EXPECTED_APPROVERS = Object.freeze(['legal', 'finance']);
+
+/** The three label states every approval team uses: `<team>-approved`, `<team>-rejected`, `<team>-pending`. */
+export const APPROVAL_STATES = Object.freeze(['approved', 'rejected', 'pending']);
+
+/** A team key: lower-case letters, digits and single hyphens, 2-30 characters (it becomes part of a label). */
+export const APPROVAL_TEAM_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+/** Most approval teams one request can ask for. */
+export const MAX_APPROVAL_TEAMS = 6;
+
+/**
+ * The Confluence labels that record a team's decision on a page. A team adds one of these
+ * labels to say "this team has approved (or rejected, or is still reviewing) the work".
+ * Labels are matched case-insensitively by the code that reads them.
+ * @param {string} team Team key, for example "security".
+ * @returns {{approved: string, rejected: string, pending: string}}
+ */
+export function approvalLabelsFor(team) {
+  return Object.freeze(Object.fromEntries(APPROVAL_STATES.map((state) => [state, `${team}-${state}`])));
+}
+
+/** The labels of the default teams (Legal and Finance), for documentation and tests. */
+export const APPROVAL_LABELS = Object.freeze(Object.fromEntries(EXPECTED_APPROVERS.map((team) => [team, approvalLabelsFor(team)])));
 
 /** An open issue due within this many days is flagged as "at risk" (amber). */
 export const AT_RISK_DUE_DAYS = 3;

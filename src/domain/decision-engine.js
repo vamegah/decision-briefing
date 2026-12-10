@@ -1,6 +1,7 @@
-import { AT_RISK_DUE_DAYS, STALE_DAYS, MAX_ITEMS_PER_SECTION, MAX_OVERFLOW_ITEMS } from '../config.js';
+import { AT_RISK_DUE_DAYS, EXPECTED_APPROVERS, STALE_DAYS, MAX_ITEMS_PER_SECTION, MAX_OVERFLOW_ITEMS } from '../config.js';
 import { pageVersionUrl } from './confluence-links.js';
 import { evaluateApprovals } from './approvals.js';
+import { teamList } from './approval-teams.js';
 const DAY_MS = 86400000;
 /**
  * Tell whether an issue is finished.
@@ -125,6 +126,8 @@ function buildVerdict(overall, counts) {
  * @returns {object} The briefing.
  */
 export function buildDecisionBriefing({
+  approvals = null,
+  approvalTeams = EXPECTED_APPROVERS,
   milestone,
   milestoneId = null,
   issues = [],
@@ -168,8 +171,10 @@ export function buildDecisionBriefing({
       }
     });
   }
-  // Approvals: exactly one item per expected team (Legal, Finance), see approvals.js.
-  for (const approval of evaluateApprovals(pages)) {
+  // Approvals: exactly one item per expected team (Legal and Finance unless the request named
+  // others), see approvals.js. Evidence from collectEvidence carries them already.
+  const approvalItems = approvals || evaluateApprovals(pages, approvalTeams);
+  for (const approval of approvalItems) {
     buckets[approval.status].push({
       title: approval.title,
       reason: approval.reason,
@@ -224,7 +229,7 @@ export function buildDecisionBriefing({
     }
   }
   if (pages.length === 0) {
-    limitations.push('No linked Confluence pages were found; Legal and Finance approval evidence could not be verified.');
+    limitations.push(`No linked Confluence pages were found; ${teamList(approvalItems.map((approval) => approval.team))} approval evidence could not be verified.`);
   }
   // Linked goals (Teamwork Graph): what the milestone contributes to. Each is cited like an item,
   // after the three sections, so a reader can open the goal. A goal has no Green/Amber/Red status.

@@ -82,6 +82,11 @@ modules:
           type: string
           required: false
           description: Optional exact Jira epic key (for example MKT-1) or Confluence page id that anchors the milestone. Use it when more than one epic or page matches.
+        approvalTeams:
+          title: Approval teams
+          type: string
+          required: false
+          description: Optional teams whose approval to check, comma-separated (for example "Legal, Finance, Security"). Replaces the default Legal and Finance. Labels are <team>-approved, -rejected, -pending.
 
     - key: recent-changes
       name: Recent changes
@@ -143,6 +148,11 @@ modules:
           type: string
           required: false
           description: Optional parent page ID, used only when a new briefing page has to be created.
+        approvalTeams:
+          title: Approval teams
+          type: string
+          required: false
+          description: Optional teams whose approval to check, comma-separated (for example "Legal, Finance, Security"). Replaces the default Legal and Finance. Labels are <team>-approved, -rejected, -pending.
           
   function:
     - key: findLinkedWork

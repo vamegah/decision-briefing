@@ -14,7 +14,7 @@ import {
 } from '../storage/history.js';
 import { renderBriefingHtml } from '../domain/render.js';
 import { resolveSeed, discoverLinkedWork } from './discovery.js';
-import { BRIEFING_TITLE_PREFIX, CHANGELOG_CONCURRENCY, PUBLISH_MODE } from '../config.js';
+import { BRIEFING_TITLE_PREFIX, CHANGELOG_CONCURRENCY, EXPECTED_APPROVERS, PUBLISH_MODE } from '../config.js';
 import { createBudget } from './budget.js';
 /**
  * The real readers and writers. Tests pass their own object with the same names
@@ -53,7 +53,7 @@ function changeCutoff({ since, sinceDays, previous, now }) {
  * Gather Jira issues, Confluence pages, the previous briefing and recent changes for a milestone.
  * @param {string} milestone Milestone name or phrase.
  * @param {number} [sinceDays] Look back this many days. Without it (and without `since`) the lookback starts at the previous briefing, or 14 days when there is none.
- * @param {{seedKey?: string, cloudId?: string, since?: string}} [options] seedKey picks an exact epic key or page id; cloudId enables the Teamwork Graph; since is an ISO date to compare against.
+ * @param {{seedKey?: string, cloudId?: string, since?: string, approvalTeams?: string[]}} [options] seedKey picks an exact epic key or page id; cloudId enables the Teamwork Graph; since is an ISO date to compare against; approvalTeams are team keys (default Legal and Finance).
  * @param {object} [deps] Readers and clock (see defaultDeps).
  * @returns {Promise<object>} The evidence, or {needsInput: 'seed', candidates} when several seeds match.
  */
@@ -104,7 +104,8 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
   }
   const changelogChanges = changelogLists.flat().map(describeChangelogEntry);
   // Step 4: compare with the saved snapshot (issues, approvals, page versions).
-  const approvals = evaluateApprovals(pages);
+  const approvalTeams = options.approvalTeams || [...EXPECTED_APPROVERS];
+  const approvals = evaluateApprovals(pages, approvalTeams);
   const snapshotChanges = diffSnapshots(previousBriefing, { issues, approvals, pages });
   const missing = countMissingFromSnapshot(previousBriefing, issues);
   if (missing) {
@@ -124,6 +125,7 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
     issues,
     pages,
     approvals,
+    approvalTeams,
     changes,
     previousBriefing,
     seed,
@@ -200,13 +202,14 @@ export async function publishBriefing({
   sinceDays,
   since,
   seedKey,
-  cloudId
+  cloudId,
+  approvalTeams
 }, deps = defaultDeps) {
   if (!spaceKey || !String(spaceKey).trim()) {
     throw new Error('A Confluence space key is required to publish.');
   }
   console.log('[briefing] Publishing started', { milestone, spaceKey });
-  const result = await makeBriefing(milestone, sinceDays, { seedKey, cloudId, since }, deps);
+  const result = await makeBriefing(milestone, sinceDays, { seedKey, cloudId, since, approvalTeams }, deps);
   // Several seeds matched: publish nothing and let the caller ask the user which one is meant.
   if (result.needsInput) return { published: false, ...result };
   const mode = deps.publishMode === 'new' ? 'new' : 'update';
