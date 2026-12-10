@@ -4,20 +4,18 @@ Written 2026-12-09. The deadline is **2026-12-22, 12:00 p.m. PT**; aim to submit
 
 ## 1. Requirement coverage
 
-The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Decision Briefing for any business milestone.
+The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Decision Briefing for any business milestone. Status after the live run on the demo site, 2026-12-10, development 4.2.0 (see section 7).
 
 | Requirement | Built | Seen working live | Gap |
 | --- | --- | --- | --- |
-| Rovo agent; "Brief me on the Q1 campaign launch." | Yes (`rovo:agent`, prompt, 4 conversation starters) | Yes, 2026-12-09 on 3.2.0 (find-linked-work, check-blockers) | None |
-| Find linked epics and pages via smart links | Yes: epic children, issue links, Jira remote links, pages that name an issue key | Partly (the seeded epic and pages were found) | Confirm the remote-link path (plan page linked from the epic) |
-| ...and via Teamwork Graph | Yes (`teamwork-graph.js`, 3 graph scopes) | No | Field names, page ARI shape and `context.cloudId` are UNVERIFIED in the code. Needs a live run, and an org admin for the graph scopes |
-| Blockers, unresolved dependencies | Yes (status category, "is blocked by" links, overdue) | Ran; result not yet checked against the seed | Check Red/Amber/Green against the seeded data |
-| Recent changes | Yes (`recent-changes`, saved-briefing comparison, `since` date) | No | Needs two published briefings |
-| Legal and compliance labels on linked pages | Yes (`legal-*`, `finance-*`; label beats text; missing is Amber) | Not checked | Check against the four labelled pages |
-| Confluence page: Green, Amber, Red, each with a cited source and a one-line "what changed" | Yes (`generate-briefing`, `render.js`, numbered citations, update in place) | No | Publish once, publish again (same page, new version, 409 retry untested) |
-| `rovo:mcp` tools: find-linked-work, check-blockers, recent-changes, generate-briefing | Yes (manifest) | No | Live MCP call from a client |
-
-Functionally the requirement is built. What is missing is live proof and the engineering and submission standard below.
+| Rovo agent; "Brief me on the Q1 campaign launch." | Yes | **Yes** | None |
+| Find linked epics and pages via smart links and mentions | Yes | **Yes**, after the search fix (PR #8) | None |
+| ...and via Teamwork Graph | Yes; query types checked against the live schema | **Queried without errors**; no results, because nothing in the graph is linked to the demo epic. `context.cloudId` confirmed | Show a graph hit: link a goal to the epic, then brief again (needed for the Teamwork Graph prize) |
+| Blockers, unresolved dependencies, overdue | Yes | **Yes** (owner confirmed Red/Amber/Green) | None |
+| Recent changes | Yes | **Yes** (recent-changes after two publishes) | None |
+| Legal and compliance labels on linked pages | Yes | **Yes** (Legal Red from `legal-rejected`, Finance Amber from `finance-pending`) | None |
+| Confluence page: Green, Amber, Red, cited, one-line "what changed" | Yes | **Yes**: created once, then updated in place (page 7569410, three updates) | The 409 conflict retry is tested only offline |
+| `rovo:mcp` tools | Yes (manifest; contract test) | No | Live MCP call from a client |
 
 ## 2. Contest fit
 
@@ -32,17 +30,18 @@ Functionally the requirement is built. What is missing is live proof and the eng
 
 | RHC standard | Here | Task |
 | --- | --- | --- |
-| GitHub Actions CI on every PR: tests, coverage, lint, `npm audit --omit=dev --audit-level=high` | None (only GitGuardian runs) | Add `.github/workflows/ci.yml` |
-| Coverage floor (`test:coverage`) | None | Add `node --test --experimental-test-coverage` with a floor set from today's numbers |
-| Per-file test run (`test:isolated`) | `npm test` only | Add the script |
-| ESLint over `src`, `tests`, `scripts` | `npm run lint` is `forge lint` only | Add ESLint (flat config) |
-| Manifest contract test (handlers exist, keys unique, agent and MCP list the same declared actions, read-only tools are `GET`, prompt resource resolves, every input is read by code) | None | Add `tests/manifest-contract.test.js` |
+| GitHub Actions CI on every PR: tests, coverage, lint, `npm audit --omit=dev --audit-level=high` | **Done** (PR #4) | |
+| Coverage floor (`test:coverage`) | **Done**: 95 / 77 / 88 (lines / branches / functions; measured 97.0 / 79.0 / 90.1) | |
+| Per-file test run (`test:isolated`) | **Done** (PR #4) | |
+| ESLint over `src`, `tests`, `scripts` | **Done** (PR #4; Forge's linter is `npm run lint:forge`) | |
+| Manifest contract test (handlers exist, keys unique, agent and MCP list the same declared actions, read-only tools are `GET`, prompt resource resolves, every input is read by code) | **Done**: `tests/manifest-contract.test.js` (also: the four required tools, scopes match the README table) | |
 | Test fakes that behave like Forge (`route` required) | Added in PR #1 | Done |
 | `SKILL.md` for third-party agents, with a contract test | None | Add `skills/decision-briefing/SKILL.md` and its test |
 | Branch and PR workflow; never push to `main` | Yes from PR #1 | Keep |
-| `.gitattributes` (line endings) | None | Add |
-| `.gitignore` for vendor tooling | No | Add, after the section 5 decision |
+| `.gitattributes` (line endings) | **Done** | |
+| `.gitignore` for vendor tooling | **Done** (PR #3; history rewritten, decision 1b) | |
 | `npm audit`: 2 moderate (`glob`, `minimatch`) | Same as RHC | Accept, gated at high |
+| Tests for the action entry points (`src/index.js`) | **Done**: `tests/handlers.test.js`, end to end with a fake site and store (index.js 47% -> 99.6% of lines) | |
 
 No UI module is needed: the requirement's output is the Confluence page, so the RHC panel and project page work does not apply.
 
@@ -61,6 +60,8 @@ No UI module is needed: the requirement's output is the Confluence page, so the 
 
 ## 5. Decisions for the owner
 
+Answered 2026-12-09: 1 (b), history rewritten and vendor files ignored; 2 yes, MIT, Victor Amega; 3 yes, snapshots expire after 365 days; 4 yes, both apps on the demo site.
+
 1. **Vendor files in the public repo** (`AGENTS.md`, `setup.ps1`, `.agents/`): (a) stop tracking them from now on, history keeps them; or (b) also rewrite history to remove them, as RHC did for the hostname. Is `setup.ps1` yours, or vendor tooling?
 2. **LICENSE holder:** Victor Amega, MIT, as for RHC?
 3. **Briefing history retention:** RHC expires operational events after 365 days. Should briefing snapshots expire too, and after how long? (Today they are capped by count, `MAX_SNAPSHOTS`, but never expire.)
@@ -78,3 +79,8 @@ Record each run here: date, version, what was tried, the result, and the `forge 
 
 - 2026-12-09, development 3.1.0: every action failed ("You must create your route using the 'route' export"). Fixed in PR #1 (3.2.0).
 - 2026-12-09, development 3.2.0: find-linked-work and check-blockers completed for "Q1 campaign launch" (`forge logs` 23:27 UTC). Owner reported "it works".
+- 2026-12-10, 3.3.0 (PR #6): publishing failed with HTTP 410 "This deprecated endpoint has been removed". Confluence's v1 content endpoints (`POST /wiki/rest/api/content`, `GET`/`PUT /wiki/rest/api/content/{id}`) are gone for app tokens; page reads by id had also been failing silently. Fixed in PR #7 (v2 pages API, space id looked up from the key; scopes `read:page:confluence`, `write:page:confluence`, `read:space:confluence` replace `write:confluence-content`; major version 4.0.0, install upgraded).
+- 2026-12-10, 4.0.0: "Confluence space LD was not found" was a wrong key (`LD` was an example); with the owner's personal space key the page was created (01:36 UTC, page 7569410) and then updated in place (01:48). The 365-day snapshot TTL was accepted.
+- 2026-12-10, 4.0.0, Evidence limits on the page: all Confluence searches failed with 400 (`No field exists with the name: 'status'`; CQL has no `status` field), and the Teamwork Graph goals query failed validation (`Unknown type 'TownsquareGoal'`; the live schema says `AtlassianGoal`). Fixed in PR #8, with a test that validates every graph query against the saved live schema.
+- 2026-12-10, 4.1.0: searches and Teamwork Graph ran without errors. Found and fixed in PR #8 (4.2.0): once search worked, the published briefing page itself was found as evidence (it names the epic's keys); pages titled "Decision Briefing:" are now left out.
+- 2026-12-10, 4.2.0: publish updated page 7569410 again (02:40 UTC), recent-changes ran (02:41), no errors. Owner: "everything looks good".

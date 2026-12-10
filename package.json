@@ -7,7 +7,7 @@
   "scripts": {
     "test": "node --test --test-isolation=none",
     "test:isolated": "node --test",
-    "test:coverage": "node --test --test-isolation=none --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=90 --test-coverage-branches=75 --test-coverage-functions=80",
+    "test:coverage": "node --test --test-isolation=none --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=95 --test-coverage-branches=77 --test-coverage-functions=88",
     "test:watch": "node --test --watch",
     "lint": "eslint .",
     "lint:forge": "forge lint"
@@ -20,6 +20,7 @@
     "@eslint/js": "^9.39.5",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
-    "graphql": "^16.15.0"
+    "graphql": "^16.15.0",
+    "js-yaml": "^4.3.3"
   }
 }
