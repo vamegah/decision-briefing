@@ -5,6 +5,7 @@ import {
 import { classifyIssue, buildDecisionBriefing } from './domain/decision-engine.js';
 import { resolveSeed, discoverLinkedWork } from './services/discovery.js';
 import { readApprovalTeams } from './domain/approval-teams.js';
+import { guardForAgent } from './domain/untrusted.js';
 /**
  * Read the optional seed key (an exact epic key or Confluence page id) from the action input.
  * @param {{seedKey?: string}} payload Raw action input from Rovo.
@@ -72,7 +73,8 @@ async function runWithDiagnostics(actionName, payload, operation) {
     milestone
   });
   try {
-    const result = await operation();
+    // Every result passes the untrusted-text guard before the agent reads it (untrusted.js).
+    const result = guardForAgent(await operation());
     console.log(`[DecisionBriefing] ${actionName} COMPLETED`);
     return result;
   } catch (error) {
