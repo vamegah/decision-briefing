@@ -1,6 +1,7 @@
 import {
   getIssueChangelog,
   createConfluencePage,
+  findPageInSpace,
   updateConfluencePage,
   pageWebUrl
 } from './atlassian.js';
@@ -25,6 +26,7 @@ export const defaultDeps = Object.freeze({
   discoverLinkedWork,
   getIssueChangelog,
   createConfluencePage,
+  findPageInSpace,
   updateConfluencePage,
   getPreviousBriefing,
   getPublishedPage,
@@ -184,6 +186,15 @@ export function briefingTitle(milestone, mode, now) {
  * @returns {Promise<object>} {published, mode, action, title, pageId, pageUrl, pageVersion, briefing}, or {published: false, needsInput, candidates}.
  */
 /**
+ * True for Confluence's answer to creating a page whose title is already used in the space
+ * (HTTP 400 "A page with this title already exists").
+ * @param {Error} error The create error.
+ * @returns {boolean}
+ */
+function isDuplicateTitle(error) {
+  return error?.status === 400 && /already exists with the same TITLE|page with this title already exists/i.test(String(error?.message || ''));
+}
+/**
  * A readable error for a refused write. Confluence answers 401 or 403 and creates or changes
  * nothing; the original status stays on the error for callers and logs.
  * @param {string} message What to tell the user.
@@ -237,7 +248,22 @@ export async function publishBriefing({
       page = await deps.createConfluencePage({ spaceKey, title, html, parentPageId });
     } catch (error) {
       if (error?.status === 401 || error?.status === 403) throw permissionError(`You cannot create pages in the Confluence space "${spaceKey}". Ask a space admin for permission to add pages, or give another space key.`, error);
-      throw error;
+      // The space already has a page with this briefing title but no saved snapshot points to
+      // it: an earlier install (or the app's other environment) published it, or the snapshots
+      // expired. The title is the app's own ("Decision Briefing: <milestone>"), so that page is
+      // this milestone's briefing: update it in place instead of failing.
+      if (!(mode === 'update' && isDuplicateTitle(error) && deps.findPageInSpace)) throw error;
+      const existing = await deps.findPageInSpace({ spaceKey, title });
+      if (!existing) throw error;
+      console.warn('[briefing] A briefing page with this title already exists, updating it', { pageId: existing.id });
+      try {
+        page = await deps.updateConfluencePage({ pageId: existing.id, title, html });
+      } catch (updateError) {
+        if (updateError?.status === 401 || updateError?.status === 403) throw permissionError(`The space "${spaceKey}" already has a page titled "${title}" and you cannot edit it. Ask a space admin for edit permission, or rename that page.`, updateError);
+        throw updateError;
+      }
+      action = 'updated';
+      stored = { pageId: existing.id, pageUrl: null };
     }
   }
   // An update response normally carries _links; if not, keep the URL stored by the earlier run.
