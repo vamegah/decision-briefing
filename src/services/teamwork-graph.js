@@ -120,7 +120,10 @@ export async function twgRequest(operation, query, variables = {}, deps = {}) {
 export async function twgPaged(operation, query, variables, pickConnection, deps = {}) {
   const nodes = [];
   let after = null;
+  const budget = deps.budget;
   for (let page = 1; page <= TWG_MAX_PAGES; page += 1) {
+    // The first page is always read; further pages only while the run's time budget lasts.
+    if (page > 1 && budget?.expired()) return { ok: true, data: nodes, error: null, truncated: true };
     const result = await twgRequest(operation, query, { ...variables, after }, deps);
     if (!result.ok) {
       // Keep what earlier pages gave us, but still report the failure.
@@ -179,6 +182,30 @@ export function getLinkedConfluencePages(pageAri, deps = {}) {
       }
     }`;
   return twgPaged('linkedPages', query, { id: pageAri }, (data) => data.confluencePageLinkedConfluencePages, deps);
+}
+
+/** The relationship kinds discovery follows (the schema enum `JiraWorkItemHierarchyKind`). */
+export const HIERARCHY_KINDS = Object.freeze(['PARENT', 'CHILD', 'BLOCKS', 'BLOCKED_BY', 'LINKED']);
+
+/**
+ * Jira work items related to a work item as parent, child, blocker, blocked item or issue link.
+ * Curated field `jiraWorkItemHierarchy`; its node is the union
+ * `JiraWorkItemHierarchyResponse = JiraWorkItem` (checked against the saved live schema). The
+ * edge does not say which kind of relationship it is, so discovery only uses the keys and
+ * then reads each work item from Jira.
+ * @param {string} workItemAri For example `ari:cloud:jira:<cloudId>:issue/<numericIssueId>`.
+ * @param {object} [deps] Test hooks and `budget`.
+ * @returns {Promise<{ok: boolean, data: object[]|null, error: string|null}>} Nodes with `id key summary webUrl issueId`.
+ */
+export function getWorkItemHierarchy(workItemAri, deps = {}) {
+  const query = `
+    query ${operationName('workItemHierarchy')}($id: ID!, $kinds: [JiraWorkItemHierarchyKind!], $after: String) {
+      jiraWorkItemHierarchy(id: $id, kinds: $kinds, first: ${TWG_PAGE_SIZE}, after: $after) {
+        edges { node { __typename ... on JiraWorkItem { id key summary webUrl issueId } } }
+        pageInfo { hasNextPage endCursor }
+      }
+    }`;
+  return twgPaged('workItemHierarchy', query, { id: workItemAri, kinds: [...HIERARCHY_KINDS] }, (data) => data.jiraWorkItemHierarchy, deps);
 }
 
 /**

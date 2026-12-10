@@ -22,6 +22,8 @@ function makeCtx(overrides = {}) {
     getLinkedConfluencePages: async () => ({ ok: true, data: [], error: null }),
     getPersistedLinkedPages: async () => ({ ok: true, data: [], error: null, skipped: true }),
     getWorkItemGoals: async () => ({ ok: true, data: [], error: null }),
+    getWorkItemHierarchy: async () => ({ ok: true, data: [], error: null }),
+    findPagesByLabels: async () => [],
     ...overrides
   };
 }

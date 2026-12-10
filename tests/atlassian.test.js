@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import api from '@forge/api';
-import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, findPagesByTitle, findPagesMentioningKeys, updateConfluencePage, createConfluencePage, getSpaceId, pageWebUrl, getIssueChangelog } from '../src/services/atlassian.js';
+import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, findPagesByTitle, findPagesMentioningKeys, findPagesByLabels, updateConfluencePage, createConfluencePage, getSpaceId, pageWebUrl, getIssueChangelog } from '../src/services/atlassian.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { EXCERPT_CHARS, JIRA_PAGE_SIZE, JIRA_PAGE_CAP } from '../src/config.js';
 import { routePath } from './helpers/forge-route.js';
@@ -241,4 +241,32 @@ test('Confluence searches send CQL without a status field (Confluence rejects it
     assert.doesNotMatch(cql, /\bstatus\s*[=!~]/, cql);
   }
   assert.match(cqls[2], /text ~ "MKT-1" OR text ~ "MKT-2"/);
+});
+
+test('a label search asks CQL for the lower-cased labels and pairs each page with its label', async () => {
+  const confluence = () => reply(200, { results: [{ id: '301', title: 'Brief', metadata: { labels: { results: [{ name: 'q1-campaign' }] } }, version: { number: 1 } }] });
+  await withFakeApi({ confluence }, async (calls) => {
+    const found = await findPagesByLabels(['Q1-Campaign', 'has space', 'bad"quote', 'q1-campaign']);
+    assert.equal(calls.length, 1);
+    const cql = new URL(`https://x${calls[0].path}`).searchParams.get('cql');
+    assert.equal(cql, 'type = page AND label in ("q1-campaign") ORDER BY lastmodified DESC');
+    assert.deepEqual(found.map((item) => [item.page.id, item.label]), [['301', 'q1-campaign']]);
+    assert.deepEqual(await findPagesByLabels(['has space']), []);
+    assert.equal(calls.length, 1);
+  });
+});
+test('a used-up time budget stops Jira and Confluence paging after the first page and says so', async () => {
+  const used = { seconds: 40, left: () => 0, expired: () => true };
+  const jira = () => reply(200, { issues: [rawIssue(1)], nextPageToken: 'more', isLast: false });
+  const confluence = () => reply(200, { results: [{ id: '1', title: 'A' }], _links: { next: '/more' } });
+  await withFakeApi({ jira, confluence }, async (calls) => {
+    const report = [];
+    const children = await getEpicChildren('MKT-0', { report: (message) => report.push(message), budget: used });
+    const pages = await searchConfluence('Q1', { report: (message) => report.push(message), budget: used });
+    assert.equal(children.length, 1);
+    assert.equal(pages.length, 1);
+    assert.equal(calls.length, 2);
+    assert.match(report[0], /stopped after 1 issues because the 40-second time budget was used/);
+    assert.match(report[1], /stopped after 1 pages because the 40-second time budget was used/);
+  });
 });

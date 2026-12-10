@@ -93,8 +93,8 @@ Every item carries `discovery: { source, via }`:
 
 | source | Path | via example |
 | --- | --- | --- |
-| `link` | Epic children (`parent`), issue links one hop, Jira remote links (smart links) to Confluence pages, Confluence pages that name an issue key | `Child of epic MKT-1` |
-| `graph` | Teamwork Graph: pages linked from a page, goals linked to the epic, and an optional persisted query when `TWG_LINKED_PAGES_QUERY_KEY` is set | `Teamwork Graph: page linked from "Launch plan"` |
+| `link` | Epic children (`parent`), issue links one hop, Jira remote links (smart links) to Confluence pages, Confluence pages that name an issue key, Confluence pages that carry one of the epic's own labels (approval labels and `blocked` are never used for this) | `Child of epic MKT-1`, `Shares the label "q1-campaign" with MKT-1` |
+| `graph` | Teamwork Graph: work items related to the epic (`jiraWorkItemHierarchy`: parent, children, blocks, blocked by, issue links; each is then read from Jira as you), pages linked from a page, goals linked to the epic, and an optional persisted query when `TWG_LINKED_PAGES_QUERY_KEY` is set | `Teamwork Graph: page linked from "Launch plan"` |
 | `text` | Plain text search, kept as a labelled fallback | `Text match for "Q1 launch"` |
 
 Teamwork Graph needs the graph scopes and an organization admin to install the app. If it fails or returns nothing, the briefing lists this under evidence limitations and the other paths still run.
@@ -114,10 +114,10 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 - The conventions live in `src/config.js` (`APPROVAL_LABELS`).
 ## How the evidence works
 
-- **Discovery** follows explicit relationships first (epic children, issue links, Jira remote links, pages that name an issue key), then the Teamwork Graph, then text search. Every item says how it was found. With a real seed, text-only hits are listed apart as possible matches and never counted. The Teamwork Graph queries are validated against the live schema in the tests and returned a linked goal live; an empty graph answer is reported under Evidence limits.
+- **Discovery** follows explicit relationships first (epic children, issue links, Jira remote links, pages that name an issue key, pages with the epic's labels), then the Teamwork Graph (related work items, linked pages, goals), then text search. Every item says how it was found. With a real seed, text-only hits are listed apart as possible matches and never counted. The Teamwork Graph queries are validated against the live schema in the tests and returned a linked goal live; an empty graph answer is reported under Evidence limits.
 - **Approvals** come from Confluence labels. By design, page text is only a hint and never turns an item Green: a sentence such as "Legal approved" is too easy to misread or plant.
 - **History.** Each published briefing saves a snapshot (newest `MAX_SNAPSHOTS` per milestone, expiring after `SNAPSHOT_RETENTION_DAYS` = 365 days) with the briefing page's Confluence version. "Changed since last briefing" links to the exact version it compares against, and an edited evidence page links to Confluence's comparison of its two versions. Confluence's page history is the audit trail; the snapshot only drives the comparison.
-- **Large milestones.** Jira and Confluence searches follow pagination up to `JIRA_PAGE_CAP` and `CONFLUENCE_PAGE_CAP` pages; when a cap is hit, the briefing says how much it read.
+- **Large milestones.** A Rovo action must answer within 55 seconds, so each run has a 40-second evidence budget (`EVIDENCE_TIME_BUDGET_MS`). Remote links, mention searches, Teamwork Graph reads and changelogs are read for every issue and page while the budget lasts. When it runs out, the briefing says what was cut, for example "Remote links were read for 30 of 80 issues". With a real seed, the text search for possible matches is dropped first. Searches also stop at `JIRA_PAGE_CAP` (500 issues) and `CONFLUENCE_PAGE_CAP` pages, because every issue found goes into the saved snapshot and a Forge storage value must stay under 240 KiB. Every cut is stated under Evidence limits.
 - **Confluence APIs.** Pages are read, created and updated through the v2 pages API (`/wiki/api/v2/pages`). CQL search uses `/wiki/rest/api/content/search`, which Atlassian supports and has no v2 replacement for. Without permission to create or edit pages in the space, publishing stops with a message that names the space and changes nothing. Pages read through v2 give the last editor as an account id: the briefing page shows it as a Confluence user mention, which Confluence displays as the person's current name, so the app never stores a name.
 
 ## Security notes
@@ -142,7 +142,7 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 | `write:page:confluence` | Create and update the briefing page (`POST` and `PUT /wiki/api/v2/pages`) |
 | `read:space:confluence` | Look up the space id from the space key the user gives (`GET /wiki/api/v2/spaces?keys=`) |
 | `storage:app` | Briefing history in Forge Key-Value Storage |
-| `read:graph:issue:jira` | Teamwork Graph: Jira work item to goals |
+| `read:graph:issue:jira` | Teamwork Graph: Jira work item to goals, and to related work items (`jiraWorkItemHierarchy`) |
 | `read:graph:goal:atlassian` | Teamwork Graph: the goals returned by `jiraWorkItemGoals` |
 | `read:graph:page:confluence` | Teamwork Graph: linked Confluence pages |
 
@@ -154,4 +154,4 @@ Add these labels to a Confluence page that records the decision. Labels are auth
 - Each section shows at most `MAX_ITEMS_PER_SECTION` items in full; the rest are counted and listed compactly inside an "expand" macro. The page is kept under `MAX_PAGE_CHARS`, and any cut is stated under "Evidence limits".
 - Publishing: `PUBLISH_MODE` in `src/config.js` is `update` (default: one page per milestone, updated in place; Confluence page history is the archive) or `new` (a time-stamped page per run).
 - History: each published briefing stores a snapshot in app storage under the canonical milestone id (`epic:KEY` or `page:ID`), so renaming the milestone text keeps the baseline. The newest `MAX_SNAPSHOTS` are kept, and each expires 365 days after it is written (a Forge storage TTL; reads also ignore older snapshots, because Forge can delete up to 48 hours late and snapshots saved before the TTL was added never expire). If every snapshot for a milestone has expired, the next publish creates a new page instead of updating the old one. Use `since` (a date such as 2026-12-01) on recent-changes or generate-briefing to compare against the saved briefing from that date.
-- Large epics: Jira and Confluence searches follow their pagination up to `JIRA_PAGE_CAP` / `CONFLUENCE_PAGE_CAP` pages. Page bodies are never kept in full, only a short excerpt, labels and the issue keys named on the page.
+- Large epics: reads run within the 40-second evidence budget, and Jira and Confluence searches stop at `JIRA_PAGE_CAP` / `CONFLUENCE_PAGE_CAP` pages (see "How the evidence works"). Page bodies are never kept in full, only a short excerpt, labels and the issue keys named on the page.
