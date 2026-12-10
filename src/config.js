@@ -45,6 +45,13 @@ export const MAX_ITEMS_PER_SECTION = 10;
 /** Maximum characters in the generated Confluence page body. */
 export const MAX_PAGE_CHARS = 30000;
 
+/**
+ * Every briefing page the app publishes starts with this title. Discovery leaves such pages
+ * out: a published briefing names the epic's issue keys, so without this it would be found
+ * by the mention and text searches, cite itself, and show up as "changed" after every publish.
+ */
+export const BRIEFING_TITLE_PREFIX = 'Decision Briefing:';
+
 /** Maximum number of saved briefing snapshots kept per milestone. */
 export const MAX_SNAPSHOTS = 10;
 
