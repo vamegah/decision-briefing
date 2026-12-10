@@ -53,8 +53,25 @@ export function describeChangelogEntry(entry) {
   };
 }
 /**
+ * How many Jira items from the saved snapshot are not in the current evidence.
+ *
+ * Snapshots are shared app storage, written from the view of whoever published last. An
+ * item missing now may have been removed or unlinked, or the current user may not be allowed
+ * to see it, and the app cannot tell which. So only the count is reported, never the keys.
+ * @param {object|null} previous The saved snapshot.
+ * @param {object[]} issues The current user's issues.
+ * @returns {number}
+ */
+export function countMissingFromSnapshot(previous, issues = []) {
+  const nowKeys = new Set(issues.map((issue) => issue.key));
+  return (previous?.issueSnapshot || []).filter((old) => !nowKeys.has(old.key)).length;
+}
+
+/**
  * Compare the current evidence with the snapshot saved by an earlier briefing.
- * Only differences are returned. With no earlier snapshot the result is empty,
+ * Only differences are returned. Nothing is reported about an item or page that is not in the
+ * current user's evidence: the snapshot may come from a user who can see more (see
+ * countMissingFromSnapshot). With no earlier snapshot the result is empty,
  * because "new since last time" has no meaning without a last time.
  *
  * @param {object|null} previous The saved snapshot (issueSnapshot, approvals, pages, generatedAt).
@@ -67,7 +84,6 @@ export function diffSnapshots(previous, { issues = [], approvals = [], pages = [
   const changes = [];
   // ---- Jira issues ----
   const before = new Map((previous.issueSnapshot || []).map((issue) => [issue.key, issue]));
-  const nowKeys = new Set(issues.map((issue) => issue.key));
   for (const issue of issues) {
     const old = before.get(issue.key);
     if (!old) {
@@ -81,14 +97,15 @@ export function diffSnapshots(previous, { issues = [], approvals = [], pages = [
     if ((old.priority ?? null) !== (issue.priority ?? null)) differences.push(`Priority changed from ${old.priority ?? 'none'} to ${issue.priority ?? 'none'}`);
     if (differences.length) changes.push({ key: issue.key, at: issue.updated || null, changeSummary: `${differences.join('; ')} ${since}`, source: 'snapshot' });
   }
-  for (const old of before.values()) {
-    if (!nowKeys.has(old.key)) changes.push({ key: old.key, at: null, changeSummary: `No longer found in the evidence ${since}`, source: 'snapshot' });
-  }
   // ---- Legal and Finance approvals ----
   const oldApprovals = new Map((previous.approvals || []).map((approval) => [approval.team, approval]));
+  const visiblePageIds = new Set(pages.map((page) => String(page.id)));
   for (const approval of approvals) {
     const old = oldApprovals.get(approval.team);
-    if (old && old.state !== approval.state) {
+    // The old state came from a page. If this user cannot see that page now, saying what it
+    // said (for example "rejected") would reveal it, so the change is not reported.
+    const oldPageHidden = old?.pageId && !visiblePageIds.has(String(old.pageId));
+    if (old && !oldPageHidden && old.state !== approval.state) {
       changes.push({ key: `approval:${approval.team}`, at: approval.evidence?.observedAt || null, changeSummary: `${approval.team} approval changed from ${old.state} to ${approval.state} ${since}`, source: 'snapshot' });
     }
   }

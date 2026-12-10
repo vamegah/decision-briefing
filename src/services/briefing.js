@@ -6,7 +6,7 @@ import {
 } from './atlassian.js';
 import { buildDecisionBriefing } from '../domain/decision-engine.js';
 import { evaluateApprovals } from '../domain/approvals.js';
-import { describeChangelogEntry, diffSnapshots } from '../domain/changes.js';
+import { countMissingFromSnapshot, describeChangelogEntry, diffSnapshots } from '../domain/changes.js';
 import {
   getPreviousBriefing,
   getPublishedPage,
@@ -95,6 +95,10 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
   // Step 4: compare with the saved snapshot (issues, approvals, page versions).
   const approvals = evaluateApprovals(pages);
   const snapshotChanges = diffSnapshots(previousBriefing, { issues, approvals, pages });
+  const missing = countMissingFromSnapshot(previousBriefing, issues);
+  if (missing) {
+    limitations.push(`${missing} Jira item(s) from the previous briefing are not in this briefing: they were removed or unlinked, or you cannot see them.`);
+  }
   const changes = [...snapshotChanges, ...changelogChanges];
   console.log('[briefing] Evidence collected', {
     milestone,
