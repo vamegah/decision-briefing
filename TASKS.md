@@ -13,9 +13,9 @@ The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Dec
 | ...and via Teamwork Graph | Yes; query types checked against the live schema; goals shown on the page (PR #9) | **Yes**: a goal linked to the epic appeared on the page as "Goal: Grow Q1 campaign revenue (Atlassian Goals; found by: Teamwork Graph: goal linked to MSD-19)". `context.cloudId` confirmed | None for the prize. Linked pages through the graph (`confluencePageLinkedConfluencePages`) not yet seen with a hit |
 | Blockers, unresolved dependencies, overdue | Yes | **Yes** (owner confirmed Red/Amber/Green) | None |
 | Recent changes | Yes | **Yes** (recent-changes after two publishes) | None |
-| Legal and compliance labels on linked pages | Yes | **Yes** (Legal Red from `legal-rejected`, Finance Amber from `finance-pending`) | None |
+| Legal and compliance labels on linked pages | Yes | **Not yet.** Corrected 2026-12-10: every run logged `pageCount: 1` (only the plan page), so Legal and Finance showed "No approval record", not rejected and pending. The labelled demo pages do not name the epic key (MSD-19) | Put MSD-19 in each labelled page, brief again, check Legal Red and Finance Amber |
 | Confluence page: Green, Amber, Red, cited, one-line "what changed" | Yes | **Yes**: created once, then updated in place (page 7569410, three updates) | The 409 conflict retry is tested only offline |
-| `rovo:mcp` tools | Yes (manifest; contract test) | No | Live MCP call from a client |
+| `rovo:mcp` tools | Yes (manifest; contract test) | **Yes**: all four tools called from Kiro through `mcp-remote` (2026-12-10) | Retest the no-space-key case after PR #10 |
 
 ## 2. Contest fit
 
@@ -85,3 +85,4 @@ Record each run here: date, version, what was tried, the result, and the `forge 
 - 2026-12-10, 4.1.0: searches and Teamwork Graph ran without errors. Found and fixed in PR #8 (4.2.0): once search worked, the published briefing page itself was found as evidence (it names the epic's keys); pages titled "Decision Briefing:" are now left out.
 - 2026-12-10, 4.2.0: publish updated page 7569410 again (02:40 UTC), recent-changes ran (02:41), no errors. Owner: "everything looks good".
 - 2026-12-10, 4.3.0 (PR #9): goals were returned by find-linked-work but never put on the page. Fixed: the briefing lists linked goals, cited. With a goal ("Grow Q1 campaign revenue") linked to epic MSD-19, the published page showed it as a source found through the Teamwork Graph. Owner: "it works".
+- 2026-12-10, 4.3.0, MCP from Kiro: the first connection timed out because an earlier `mcp-remote` sign-in (08:13) never finished and held the sign-in lock; the stuck processes were stopped and the sign-in completed. All four tools answered. Two findings: (1) `pageCount: 1` in every run, so the labelled Legal and Finance pages were never evidence (demo data: they do not name MSD-19); (2) "generate a briefing" with no space key published anyway (14:45 UTC): the client took the key from an earlier tool result. PR #10 tells clients, in the tool and input descriptions and the prompt, to use only a key the user typed.
