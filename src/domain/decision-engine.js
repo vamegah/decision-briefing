@@ -115,10 +115,12 @@ function buildVerdict(overall, counts) {
  *   sections       { green, amber, red }, each { total, items (ranked, at most MAX_ITEMS_PER_SECTION),
  *                  more (how many are not shown in full), overflow (compact entries for the rest) }
  *   changedSince   { baseline, summary, items: [{ text, at, citation }], more }
+ *   goals          [{ name, key, url, via, citation }]: Atlassian goals linked to the milestone (from the
+ *                  Teamwork Graph), capped at MAX_ITEMS_PER_SECTION. They are context, not a status.
  *   citations      [{ n, title, url, sourceType, via }], numbered from 1. Every item has one.
  *   evidenceLimitations, possibleMatches
  *
- * @param {object} input Evidence: milestone, milestoneId, issues, pages, changes, previousBriefing, generatedAt, evidenceLimitations, possibleMatches, since.
+ * @param {object} input Evidence: milestone, milestoneId, issues, pages, goals, changes, previousBriefing, generatedAt, evidenceLimitations, possibleMatches, since.
  * @returns {object} The briefing.
  */
 export function buildDecisionBriefing({
@@ -126,6 +128,7 @@ export function buildDecisionBriefing({
   milestoneId = null,
   issues = [],
   pages = [],
+  goals = [],
   changes = [],
   previousBriefing = null,
   generatedAt = new Date(),
@@ -221,6 +224,21 @@ export function buildDecisionBriefing({
   if (pages.length === 0) {
     limitations.push('No linked Confluence pages were found; Legal and Finance approval evidence could not be verified.');
   }
+  // Linked goals (Teamwork Graph): what the milestone contributes to. Each is cited like an item,
+  // after the three sections, so a reader can open the goal. A goal has no Green/Amber/Red status.
+  const linkedGoals = goals.slice(0, MAX_ITEMS_PER_SECTION).map((goal) => {
+    const name = goal.name || goal.key || 'Unnamed goal';
+    return {
+      name,
+      key: goal.key || null,
+      url: goal.url || null,
+      via: goal.discovery?.via || 'Teamwork Graph',
+      citation: cite({ title: `Goal: ${name}`, url: goal.url || null, sourceType: 'Atlassian Goals', discovery: goal.discovery })
+    };
+  });
+  if (goals.length > linkedGoals.length) {
+    limitations.push(`${goals.length - linkedGoals.length} more linked goal(s) are not listed.`);
+  }
   // Top decisions: red items first, then at-risk amber ones, at most three.
   const decisionPool = [...sections.red.items, ...sections.amber.items.filter((item) => item.level === 'at-risk' || item.sourceType === 'Confluence')];
   const topDecisions = decisionPool.slice(0, 3).map((item) => ({
@@ -257,6 +275,7 @@ export function buildDecisionBriefing({
     counts,
     sections,
     changedSince,
+    goals: linkedGoals,
     citations,
     evidenceLimitations: limitations,
     possibleMatches

@@ -143,6 +143,14 @@ function build(briefing, { overflow, maxSources }) {
   const limits = [...briefing.evidenceLimitations];
   if (!overflow) limits.push('The page was shortened to fit the length limit: compact overflow lists were removed.');
   if (hiddenSources) limits.push(`The Sources list was shortened: ${hiddenSources} source(s) are not listed.`);
+  // Goals the milestone contributes to, found through the Teamwork Graph. Shown under the summary.
+  const goals = (briefing.goals || []).length
+    ? `<h2>Linked goals</h2><ul>${briefing.goals.map((goal) => {
+      const link = safeUrl(goal.url);
+      const name = link ? `<a href="${escapeHtml(link)}">${escapeHtml(clip(goal.name))}</a>` : escapeHtml(clip(goal.name));
+      return `<li>${name} ${mark(goal.citation)} <em>(found by: ${escapeHtml(goal.via)})</em></li>`;
+    }).join('')}</ul>`
+    : '';
   const matches = briefing.possibleMatches.length
     ? `<h2>Possible matches (not counted above)</h2><p>These were found by text search only. Check them before relying on them.</p><ul>${briefing.possibleMatches.map((match) => {
       const link = safeUrl(match.url);
@@ -153,6 +161,7 @@ function build(briefing, { overflow, maxSources }) {
     `<h1>Decision Briefing: ${escapeHtml(briefing.milestone)}</h1>`,
     `<p>${lozenge(briefing.overall)} <strong>Generated:</strong> ${escapeHtml(briefing.generatedAt)}</p>`,
     `<ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Executive summary</ac:parameter><ac:rich-text-body><p><strong>${escapeHtml(summary.verdict)}</strong></p>${decisions}</ac:rich-text-body></ac:structured-macro>`,
+    goals,
     renderChanged(briefing.changedSince),
     renderSection('RED — DECISION NEEDED', 'RED', '#c53030', briefing.sections.red, overflow),
     renderSection('AMBER — WATCH', 'AMBER', '#b7791f', briefing.sections.amber, overflow),

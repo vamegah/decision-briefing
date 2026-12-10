@@ -11,6 +11,7 @@ PRESENTING THE BRIEFING
 Present the briefing object from the tool result (Check blockers "briefing", or Generate decision briefing "briefing"). Do not change a status, add an item or invent a source. The structure is fixed:
 1. Milestone name, generated date and summary.overall.
 2. summary.verdict, then summary.topDecisions (at most three, each with its owner and citation number).
+   If goals is not empty, list each linked goal by name with its citation number, as "Linked goals (from the Teamwork Graph)". Goals are context and have no status.
 3. "Changed since last briefing": changedSince.summary and its items.
 4. Three sections in this order: RED — DECISION NEEDED, AMBER — WATCH, GREEN — READY. Show each section's items in the given order. For each item give the title, the reason, what changed (or "No verified change found"), the owner, and its citation number [n] with the URL from the citations list. If a section has more items than shown, say how many more ("more"). If it has none, say "No verified items found".
 5. possibleMatches, if any, as "not counted, found by text search only".

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyIssue, assessIssue, buildDecisionBriefing } from '../src/domain/decision-engine.js';
+import { renderBriefingHtml } from '../src/domain/render.js';
 
 const now = new Date('2026-12-01T12:00:00Z');
 
@@ -74,4 +75,40 @@ test('amber on-track and at-risk counts are reported', () => {
   });
   assert.equal(result.counts.amberOnTrack, 1);
   assert.equal(result.counts.amberAtRisk, 1);
+});
+
+test('goals linked through the Teamwork Graph are listed with a citation, and have no status', () => {
+  const goal = { id: 'ari:cloud:townsquare::goal/1', key: 'TOWN-1', name: 'Grow Q1 revenue', url: 'https://home.atlassian.com/o/x/goal/TOWN-1', discovery: { source: 'graph', via: 'Teamwork Graph: goal linked to MKT-1' } };
+  const briefing = buildDecisionBriefing({ milestone: 'Q1 launch', issues: [], pages: [], goals: [goal], generatedAt: new Date('2026-12-10T00:00:00Z') });
+  assert.equal(briefing.goals.length, 1);
+  const [linked] = briefing.goals;
+  assert.equal(linked.name, 'Grow Q1 revenue');
+  assert.equal(linked.via, 'Teamwork Graph: goal linked to MKT-1');
+  const citation = briefing.citations.find((item) => item.n === linked.citation);
+  assert.deepEqual({ title: citation.title, sourceType: citation.sourceType, url: citation.url }, { title: 'Goal: Grow Q1 revenue', sourceType: 'Atlassian Goals', url: goal.url });
+  // Goals are context: they are not counted in Green, Amber or Red.
+  const withoutGoal = buildDecisionBriefing({ milestone: 'Q1 launch', issues: [], pages: [], generatedAt: new Date('2026-12-10T00:00:00Z') });
+  assert.deepEqual(briefing.counts, withoutGoal.counts);
+  assert.equal(briefing.overall, withoutGoal.overall);
+  for (const name of ['red', 'amber', 'green']) {
+    assert.equal(briefing.sections[name].items.some((item) => String(item.title).includes('Grow Q1 revenue')), false);
+  }
+});
+
+test('the page shows linked goals under the summary, escaped, with a safe link', () => {
+  const goals = [
+    { name: 'Grow <Q1> revenue', url: 'https://home.atlassian.com/goal/1', discovery: { via: 'Teamwork Graph: goal linked to MKT-1' } },
+    { name: 'No link goal', url: 'javascript:alert(1)', discovery: { via: 'Teamwork Graph' } }
+  ];
+  const html = renderBriefingHtml(buildDecisionBriefing({ milestone: 'Q1 launch', goals, generatedAt: new Date('2026-12-10T00:00:00Z') }));
+  assert.match(html, /<h2>Linked goals<\/h2>/);
+  assert.ok(html.indexOf('Linked goals') < html.indexOf('RED'), 'goals come before the sections');
+  assert.match(html, /<a href="https:\/\/home\.atlassian\.com\/goal\/1">Grow &lt;Q1&gt; revenue<\/a>/);
+  assert.doesNotMatch(html, /javascript:/);
+  assert.match(html, /found by: Teamwork Graph: goal linked to MKT-1/);
+});
+
+test('with no linked goals the page has no goals heading', () => {
+  const html = renderBriefingHtml(buildDecisionBriefing({ milestone: 'Q1 launch', generatedAt: new Date('2026-12-10T00:00:00Z') }));
+  assert.doesNotMatch(html, /Linked goals/);
 });
