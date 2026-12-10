@@ -231,7 +231,11 @@ export async function generateBriefing(payload) {
         };
       }
       // Several seeds matching returns needsInput 'seed' (nothing published); the agent must ask which one is meant.
-      return publishBriefing({
+      // A failed write is returned as a result, not thrown: Rovo does not show the message of a
+      // failed CREATE action and asks the user to confirm again (seen live 2026-12-10), so the
+      // user would never learn why nothing was published.
+      // Inputs are checked first, so a bad value is still a plain error.
+      const args = {
         milestone,
         spaceKey,
         parentPageId: payload?.parentPageId,
@@ -240,7 +244,18 @@ export async function generateBriefing(payload) {
         seedKey: readSeedKey(payload),
         cloudId: readCloudId(payload),
         approvalTeams
-      });
+      };
+      try {
+        return await publishBriefing(args);
+      } catch (error) {
+        console.error('[DecisionBriefing] generate-briefing publish failed', { message: error?.message, status: error?.status });
+        return {
+          milestone,
+          published: false,
+          error: String(error?.message || error).slice(0, 500),
+          message: 'Nothing was published. Tell the user the error above; do not retry the publish unless the user asks.'
+        };
+      }
     }
   );
 }

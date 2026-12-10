@@ -481,6 +481,22 @@ export async function getSpaceId(spaceKey) {
 }
 
 /**
+ * Find the current page with an exact title in a space (GET /wiki/api/v2/pages?space-id=&title=).
+ * Confluence allows one page per title in a space, so there is at most one.
+ * @param {{spaceKey: string, title: string}} args Space key and exact title.
+ * @returns {Promise<{id: string, title: string}|null>} The page, or null when there is none or it is not visible.
+ */
+export async function findPageInSpace({ spaceKey, title }) {
+  const spaceId = await getSpaceId(spaceKey);
+  const data = await readJson(
+    await api.asUser().requestConfluence(route`/wiki/api/v2/pages?space-id=${spaceId}&title=${String(title)}&status=current&limit=1`, { headers: { Accept: 'application/json' } }),
+    'Confluence page lookup by title'
+  );
+  const page = data?.results?.[0];
+  return page?.id ? { id: String(page.id), title: page.title } : null;
+}
+
+/**
  * Create a published Confluence page in storage format (POST /wiki/api/v2/pages).
  * The v1 endpoint (POST /wiki/rest/api/content) answers 410 for app tokens.
  * @param {{spaceKey: string, title: string, html: string, parentPageId?: string}} args Page details.
