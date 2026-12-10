@@ -4,7 +4,7 @@ Written 2026-12-09. The deadline is **2026-12-22, 12:00 p.m. PT**; aim to submit
 
 ## 1. Requirement coverage
 
-The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Decision Briefing for any business milestone. Status after the live run on the demo site, 2026-12-10, development 4.2.0 (see section 7).
+The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Decision Briefing for any business milestone. Status after the live runs on the demo site, 2026-12-10: development up to 4.11.0, then production 2.0.0 to 2.4.0 (see section 7).
 
 | Requirement | Built | Seen working live | Gap |
 | --- | --- | --- | --- |
@@ -16,6 +16,11 @@ The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Dec
 | Legal and compliance labels on linked pages | Yes | **Yes** (2026-12-10): with the labels added to the demo pages (they were missing) and MSD-19 in their text, Legal is Red (`legal-rejected` beats `legal-approved`) and Finance is Amber (`finance-pending`), owner confirmed | None |
 | Confluence page: Green, Amber, Red, cited, one-line "what changed" | Yes | **Yes**: created once, then updated in place (page 7569410, three updates) | The 409 conflict retry is tested only offline |
 | `rovo:mcp` tools | Yes (manifest; contract test) | **Yes**: all four tools called from Kiro through `mcp-remote` (2026-12-10); after PR #10 the no-space-key case passed (owner) | None |
+| Colour-coded page and chat answer (red, yellow, green panels, a label per item, 🔴 🟠 🟢 in chat) | Yes (PRs #23, #24) | **Yes**, production 2.4.0 (owner: "everything works well") | None |
+| Publish confirmed by the user | Rovo asks to confirm the `CREATE` action | **Yes** (owner, 2026-12-10) | MCP clients decide for themselves |
+| Pages that share the epic's label; Teamwork Graph related work items (PR #17) | Yes, tested offline | Related work items: runs without errors since production 2.2.0 | Shared-label page not yet seen live (video prep step 2) |
+| Approval teams per request (PR #18) | Yes, tested offline | Not yet | Security check in the video (prep step 3) |
+| Prompt-injection safeguards (PR #19) | Yes, tested offline | Not yet | Planted instruction in the video (prep step 4) |
 | Permissions follow the user | Yes; snapshot comparison limited to the user's evidence (PR #12) | **Yes** (2026-12-10): a second user without access to "Legal Review: Promo Terms" got a briefing with 4 pages, no mention of that page, no "rejected", and 0 changes against the owner's snapshot | Publish as a user without create permission (expected: readable error, no page) |
 
 ## 2. Contest fit
@@ -37,7 +42,7 @@ The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Dec
 | ESLint over `src`, `tests`, `scripts` | **Done** (PR #4; Forge's linter is `npm run lint:forge`) | |
 | Manifest contract test (handlers exist, keys unique, agent and MCP list the same declared actions, read-only tools are `GET`, prompt resource resolves, every input is read by code) | **Done**: `tests/manifest-contract.test.js` (also: the four required tools, scopes match the README table) | |
 | Test fakes that behave like Forge (`route` required) | Added in PR #1 | Done |
-| `SKILL.md` for third-party agents, with a contract test | None | Add `skills/decision-briefing/SKILL.md` and its test |
+| `SKILL.md` for third-party agents, with a contract test | **Done** (PR #14) | |
 | Branch and PR workflow; never push to `main` | Yes from PR #1 | Keep |
 | `.gitattributes` (line endings) | **Done** | |
 | `.gitignore` for vendor tooling | **Done** (PR #3; history rewritten, decision 1b) | |
@@ -50,14 +55,14 @@ No UI module is needed: the requirement's output is the Confluence page, so the 
 
 | RHC standard | Here | Task |
 | --- | --- | --- |
-| `LICENSE` (MIT, Victor Amega) | None | Add |
-| `PRIVACY.md` and `TERMS.md` for the sharing form | None | Add, from this app's data handling |
-| `docs/data-handling.md` (what is stored, where, retention, export, deletion) | README has a security section | Add the page; note briefing history in KVS has no expiry yet |
+| `LICENSE` (MIT, Victor Amega) | **Done** (PR #14) | |
+| `PRIVACY.md` and `TERMS.md` for the sharing form | **Done** (PR #14) | |
+| `docs/data-handling.md` (what is stored, where, retention, export, deletion) | **Done** (PR #14; snapshots expire after 365 days) | |
 | `docs/acceptance-runbook.md` with recorded live results | `docs/e2e-checklist.md` exists, no results | Run it and record results per case |
-| README judge quick start: install link, what you need, steps with expected results, known limits | `docs/judge-setup.md` exists, no link, no tested status | Rewrite from tested behaviour |
-| Production deploy, Sharing link (Confluence + Jira), clean-site install test | Development only | Deploy, share, test |
-| MCP tested from an external client | Not run | Enable Tools, call each tool |
-| Devpost text and video script from tested behaviour | `docs/devpost.md`, `docs/demo-script.md` drafts | Refresh after the live run |
+| README judge quick start: install link, what you need, steps with expected results, known limits | **Done** (PRs #14, #20) | |
+| Production deploy, Sharing link (Confluence + Jira), clean-site install test | **Done**: production 2.0.0 deployed, sharing on, installed on one-atlas-bodj through the link after the development install was removed (2026-12-10) | |
+| MCP tested from an external client | **Done** on development 4.5.0 | Call once on production after turning on Tools (video prep step 1) |
+| Devpost text and video script from tested behaviour | **Done**: `docs/devpost.md`, `docs/demo-script.md` (2026-12-10) | Record the video; add its link |
 
 ## 5. Decisions for the owner
 
@@ -89,3 +94,8 @@ Record each run here: date, version, what was tried, the result, and the `forge 
 - 2026-12-10, 4.3.0, MCP from Kiro: the first connection timed out because an earlier `mcp-remote` sign-in (08:13) never finished and held the sign-in lock; the stuck processes were stopped and the sign-in completed. All four tools answered. Two findings: (1) `pageCount: 1` in every run, so the labelled Legal and Finance pages were never evidence (demo data: they do not name MSD-19); (2) "generate a briefing" with no space key published anyway (14:45 UTC): the client took the key from an earlier tool result. PR #10 tells clients, in the tool and input descriptions and the prompt, to use only a key the user typed.
 - 2026-12-10, 4.5.0 (PRs #9, #10): owner reports all four MCP tests pass, including "generate a briefing" with no space key. The publish at 15:22 UTC (page 7569410 updated) found 5 Confluence pages, so the labelled Legal and Finance pages are now evidence. No errors after 15:00.
 - 2026-12-10, 4.6.0 (PR #12): before the two-user test, three leaks through the shared briefing snapshot were found in the code and fixed (recent-changes returned the raw snapshot; "no longer found" named hidden issue keys; approval changes quoted a hidden page). Second user, with "Legal Review: Promo Terms" restricted to the owner: 4 linked pages, the page not named, no "rejected", 0 changes. Legal and Finance showed "No approval record" because the demo pages had no labels; after adding them, Legal Red and Finance Amber (owner: "it all works now").
+- 2026-12-10, development 4.8.0 to 4.11.0 (PRs #16 to #19): version and compare links, readable permission errors, editor mentions, label and graph-hierarchy discovery, the 40-second time budget, approval teams per request and the prompt-injection safeguards were deployed for testing; the owner merged each after review. Rovo shows a confirmation before `generate-briefing` runs (owner).
+- 2026-12-10, production 2.0.0: deployed from `main` (de6f522); sharing turned on for Confluence and Jira; the development install was removed from one-atlas-bodj and production installed through the link (`forge install list`: production only).
+- 2026-12-10, production 2.0.0: publishing looped on "confirm". `forge logs` showed four `generate-briefing` calls failing with Confluence 400 "A page with this title already exists": the development install had published the page, and production has its own storage, so it tried to create it again. Rovo does not show the error of a failed `CREATE` action. Fixed in PR #21 (2.1.0): the existing page with the briefing title is updated in place, and a failed publish returns `published: false` with the reason. Page 7569410 was then updated (21:16 and 21:27 UTC).
+- 2026-12-10, production 2.1.0: Evidence limits showed "Teamwork Graph returned errors: An operation is not implemented: In evaluation not implemented yet ... /graphStore/cypherQueryV2". The `kinds` filter on `jiraWorkItemHierarchy` (valid against the schema) was the likely cause. Fixed in PR #22 (2.2.0): no `kinds` filter, and each graph failure names its query. The owner reported no errors on 2.4.0.
+- 2026-12-10, production 2.3.0 (PR #23): the owner asked for the colours on the published page as well: the generic panel macro's colour settings did not show there (most likely dropped by the Cloud editor). Fixed in PR #24 (2.4.0) with Confluence's own red, yellow and green panels and coloured headings. Owner: "everything works well".
