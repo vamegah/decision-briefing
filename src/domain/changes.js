@@ -92,7 +92,13 @@ export function diffSnapshots(previous, { issues = [], approvals = [], pages = [
     }
     const differences = [];
     if ((old.status ?? null) !== (issue.status ?? null)) differences.push(`Moved from ${old.status ?? 'empty'} to ${issue.status ?? 'empty'}`);
-    if ((old.assignee ?? null) !== (issue.assignee ?? null)) differences.push(`Reassigned from ${old.assignee ?? 'nobody'} to ${issue.assignee ?? 'nobody'}`);
+    // Snapshots keep the assignee's account id, not the name, so only the current name (read
+    // from Jira as this user) is shown. Snapshots saved before that change still carry
+    // `assignee` (a name) and are compared by name until they expire.
+    const reassigned = 'assigneeId' in old
+      ? (old.assigneeId ?? null) !== (issue.assigneeId ?? null)
+      : 'assignee' in old && (old.assignee ?? null) !== (issue.assignee ?? null);
+    if (reassigned) differences.push(`Reassigned to ${issue.assignee ?? 'nobody'}`);
     if ((old.dueDate ?? null) !== (issue.dueDate ?? null)) differences.push(`Due date changed from ${old.dueDate ?? 'none'} to ${issue.dueDate ?? 'none'}`);
     if ((old.priority ?? null) !== (issue.priority ?? null)) differences.push(`Priority changed from ${old.priority ?? 'none'} to ${issue.priority ?? 'none'}`);
     if (differences.length) changes.push({ key: issue.key, at: issue.updated || null, changeSummary: `${differences.join('; ')} ${since}`, source: 'snapshot' });

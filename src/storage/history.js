@@ -145,7 +145,9 @@ export async function saveBriefing(milestoneId, briefing, { milestone, issues = 
     counts: briefing.counts || null,
     pageId: pageId ? String(pageId) : null,
     pageUrl: pageUrl || null,
-    issueSnapshot: issues.map((issue) => ({ key: issue.key, summary: issue.summary, status: issue.status, priority: issue.priority, assignee: issue.assignee, dueDate: issue.dueDate, updated: issue.updated })),
+    // Personal data: the snapshot keeps the assignee's Atlassian account id, never a display
+    // name or email, and the next briefing reads the current name from Jira as the user.
+    issueSnapshot: issues.map((issue) => ({ key: issue.key, summary: issue.summary, status: issue.status, priority: issue.priority, assigneeId: issue.assigneeId ?? null, dueDate: issue.dueDate, updated: issue.updated })),
     // Approvals: which labels were seen on which page version, so a later run can say "Legal approval label added".
     approvals: approvals.map((approval) => ({ team: approval.team, state: approval.state, status: approval.status, labels: approval.evidence?.labels || [], pageId: approval.evidence?.pageId || null, version: approval.evidence?.version ?? null })),
     // Page versions: a version bump means someone edited the page.

@@ -140,6 +140,8 @@ function normalizeIssue(issue) {
     status: fields.status?.name || 'Unknown',
     priority: fields.priority?.name || 'Unknown',
     assignee: fields.assignee?.displayName || null,
+    // The account id is what the saved snapshot keeps (never the name); see history.js.
+    assigneeId: fields.assignee?.accountId || null,
     dueDate: fields.duedate || null,
     labels: fields.labels || [],
     issueType: fields.issuetype?.name || 'Issue',

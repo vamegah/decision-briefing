@@ -33,7 +33,7 @@ function makeStore() {
   };
 }
 const briefing = (generatedAt) => ({ generatedAt, summary: { overall: 'AMBER' }, counts: { green: 1, amber: 2, red: 0 } });
-const issue = (key, status) => ({ key, summary: key, status, priority: 'High', assignee: 'Dana', dueDate: null, updated: '2026-12-01T00:00:00Z' });
+const issue = (key, status) => ({ key, summary: key, status, priority: 'High', assignee: 'Dana', assigneeId: 'acc-dana', dueDate: null, updated: '2026-12-01T00:00:00Z' });
 test('a renamed milestone with the same seed id keeps its baseline', async () => {
   const store = makeStore();
   await saveBriefing('epic:MKT-1', briefing('2026-12-01T10:00:00.000Z'), { milestone: 'Q1 launch', issues: [issue('MKT-2', 'To Do')], store });
@@ -112,4 +112,13 @@ test('the retention check keeps a snapshot whose date cannot be read rather than
   assert.equal(isWithinRetention({}, now), true);
   assert.equal(isWithinRetention({ generatedAt: '2025-12-09T00:00:00Z' }, now), true);
   assert.equal(isWithinRetention({ generatedAt: '2025-12-08T23:59:00Z' }, now), false);
+});
+
+test('a saved snapshot holds assignee account ids, never display names', async () => {
+  const store = makeStore();
+  await saveBriefing('epic:MKT-1', briefing('2026-12-01T10:00:00.000Z'), { milestone: 'Q1 launch', issues: [issue('MKT-2', 'To Do')], store });
+  const [saved] = [...store.data.values()];
+  assert.equal(saved.issueSnapshot[0].assigneeId, 'acc-dana');
+  assert.equal('assignee' in saved.issueSnapshot[0], false);
+  assert.doesNotMatch(JSON.stringify(saved), /Dana/);
 });
