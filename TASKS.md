@@ -10,7 +10,7 @@ The requirement: a Rovo agent with `rovo:mcp` tools that produces a one-page Dec
 | --- | --- | --- | --- |
 | Rovo agent; "Brief me on the Q1 campaign launch." | Yes | **Yes** | None |
 | Find linked epics and pages via smart links and mentions | Yes | **Yes**, after the search fix (PR #8) | None |
-| ...and via Teamwork Graph | Yes; query types checked against the live schema | **Queried without errors**; no results, because nothing in the graph is linked to the demo epic. `context.cloudId` confirmed | Show a graph hit: link a goal to the epic, then brief again (needed for the Teamwork Graph prize) |
+| ...and via Teamwork Graph | Yes; query types checked against the live schema; goals shown on the page (PR #9) | **Yes**: a goal linked to the epic appeared on the page as "Goal: Grow Q1 campaign revenue (Atlassian Goals; found by: Teamwork Graph: goal linked to MSD-19)". `context.cloudId` confirmed | None for the prize. Linked pages through the graph (`confluencePageLinkedConfluencePages`) not yet seen with a hit |
 | Blockers, unresolved dependencies, overdue | Yes | **Yes** (owner confirmed Red/Amber/Green) | None |
 | Recent changes | Yes | **Yes** (recent-changes after two publishes) | None |
 | Legal and compliance labels on linked pages | Yes | **Yes** (Legal Red from `legal-rejected`, Finance Amber from `finance-pending`) | None |
@@ -84,3 +84,4 @@ Record each run here: date, version, what was tried, the result, and the `forge 
 - 2026-12-10, 4.0.0, Evidence limits on the page: all Confluence searches failed with 400 (`No field exists with the name: 'status'`; CQL has no `status` field), and the Teamwork Graph goals query failed validation (`Unknown type 'TownsquareGoal'`; the live schema says `AtlassianGoal`). Fixed in PR #8, with a test that validates every graph query against the saved live schema.
 - 2026-12-10, 4.1.0: searches and Teamwork Graph ran without errors. Found and fixed in PR #8 (4.2.0): once search worked, the published briefing page itself was found as evidence (it names the epic's keys); pages titled "Decision Briefing:" are now left out.
 - 2026-12-10, 4.2.0: publish updated page 7569410 again (02:40 UTC), recent-changes ran (02:41), no errors. Owner: "everything looks good".
+- 2026-12-10, 4.3.0 (PR #9): goals were returned by find-linked-work but never put on the page. Fixed: the briefing lists linked goals, cited. With a goal ("Grow Q1 campaign revenue") linked to epic MSD-19, the published page showed it as a source found through the Teamwork Graph. Owner: "it works".
