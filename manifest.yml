@@ -167,6 +167,7 @@ modules:
 permissions:
   scopes:
     - read:jira-work
+    - write:jira-work
     - read:confluence-content.all
     - read:confluence-space.summary
     - search:confluence
@@ -177,6 +178,9 @@ permissions:
     - read:graph:issue:jira
     - read:graph:page:confluence
     - read:graph:goal:atlassian
+    - read:graph:pull-request:external
+    - read:graph:build:external
+    - read:graph:deployment:external
 
 resources:
   - key: agent-prompts

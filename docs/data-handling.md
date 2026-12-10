@@ -10,7 +10,7 @@ Every read runs as the signed-in user (`api.asUser()`), so Jira, Confluence and 
 | --- | --- | --- |
 | Jira | Issues of the milestone epic: key, summary, status, priority, assignee name, due date, labels, issue type, parent, issue links, created and updated times; the changelog of recently changed issues | Green, Amber and Red; "what changed" |
 | Confluence | Pages that are linked to the epic or name its issue keys: title, space, labels, version, last editor and time, and a bounded excerpt of the text (600 characters) | Legal and Finance approvals from labels; citations |
-| Teamwork Graph | Goals linked to the epic; pages linked from a page | Linked goals; more pages |
+| Teamwork Graph | Goals linked to the epic; work items related to the epic; pages linked from a page; pull requests, builds and deployments linked to each issue (status, state, environment type, time and link) | Linked goals; more work and pages; the "Development" line |
 
 Page bodies are never kept in full: only the excerpt, used during the request.
 
@@ -19,6 +19,7 @@ Page bodies are never kept in full: only the excerpt, used during the request.
 | Where | What | When |
 | --- | --- | --- |
 | Confluence | One briefing page per milestone ("Decision Briefing: ..."), in the space the user names. Updated in place on later runs; the page history is the archive | Only when the user asks to publish and gives a space key |
+| Jira | One remote link on the milestone epic to that briefing page (title and URL), refreshed on later publishes | Right after a publish, when the milestone is a Jira epic |
 
 ## What the app stores
 

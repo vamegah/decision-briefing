@@ -6,12 +6,12 @@ This policy covers the Forge app **Decision Briefing Agent** ("the app"), publis
 
 ## Summary
 
-The app runs entirely on Atlassian's Forge platform. It reads your Jira, Confluence and Teamwork Graph data as the signed-in user, writes one Confluence page per milestone when you ask it to, and keeps short snapshots in Forge storage that Atlassian hosts for your installation. It sends no data outside Atlassian, and I cannot see or access your data.
+The app runs entirely on Atlassian's Forge platform. It reads your Jira, Confluence and Teamwork Graph data as the signed-in user, writes one Confluence page per milestone (and one link to it on the Jira epic) when you ask it to, and keeps short snapshots in Forge storage that Atlassian hosts for your installation. It sends no data outside Atlassian, and I cannot see or access your data.
 
 ## What the app processes
 
-- **Read, as the signed-in user:** Jira issues of the milestone (summary, status, priority, assignee name, dates, labels, links and recent history), linked Confluence pages (title, labels, version, last editor and a short text excerpt), and goals and pages linked through the Teamwork Graph.
-- **Written, only when you ask to publish:** one Confluence briefing page per milestone, in the space you name.
+- **Read, as the signed-in user:** Jira issues of the milestone (summary, status, priority, assignee name, dates, labels, links and recent history), linked Confluence pages (title, labels, version, last editor and a short text excerpt), and goals, related work items, pages and development activity (pull request, build and deployment status) linked through the Teamwork Graph.
+- **Written, only when you ask to publish:** one Confluence briefing page per milestone, in the space you name, and one link to it on the milestone's Jira epic.
 - **Stored in Forge storage:** snapshots of each published briefing, used to say what changed next time. They contain issue keys, summaries, statuses, priorities, the assignee's Atlassian account id and due dates, approval states and page titles and versions.
 
 The app stores Atlassian account ids only: no names, email addresses or other profile data. Names are read from Jira when a briefing is made and shown only to that user.

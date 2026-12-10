@@ -110,8 +110,18 @@ test('every declared scope is explained in the README scopes table, and the tabl
 });
 
 test('no scope that only an app-level call would need is declared (the app acts as the user)', () => {
-  // Forge's read:app-system-token style scopes, or write scopes beyond the one page write,
-  // would mean a call that does not run as the signed-in user.
-  const writes = manifest.permissions.scopes.filter((scope) => scope.startsWith('write:'));
-  assert.deepEqual(writes, ['write:page:confluence']);
+  // Forge's read:app-system-token style scopes, or write scopes beyond the briefing page and the
+  // one Jira link to it, would mean a call that does not run as the signed-in user.
+  const writes = manifest.permissions.scopes.filter((scope) => scope.startsWith('write:')).sort();
+  assert.deepEqual(writes, ['write:jira-work', 'write:page:confluence']);
+});
+
+test('the only Jira write in src/ is the remote link from the epic to the briefing page', () => {
+  // write:jira-work allows much more than a link, so the code is held to that one call.
+  const code = read('src/services/atlassian.js');
+  const jiraCalls = [...code.matchAll(/requestJira\(([^;]+?)\);/gs)].map((match) => match[1]);
+  const writing = jiraCalls.filter((call) => /method:\s*'(?:POST|PUT|DELETE|PATCH)'/.test(call));
+  assert.equal(writing.length, 1);
+  assert.ok(writing[0].includes('/rest/api/3/issue/${String(issueKey)}/remotelink'), writing[0]);
+  assert.match(writing[0], /method: 'POST'/);
 });

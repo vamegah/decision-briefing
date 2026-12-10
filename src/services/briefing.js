@@ -2,9 +2,12 @@ import {
   getIssueChangelog,
   createConfluencePage,
   findPageInSpace,
+  linkBriefingToIssue,
   updateConfluencePage,
   pageWebUrl
 } from './atlassian.js';
+import { getDevelopmentArtifacts } from './teamwork-graph.js';
+import { summarizeDevelopment } from '../domain/development.js';
 import { buildDecisionBriefing } from '../domain/decision-engine.js';
 import { evaluateApprovals } from '../domain/approvals.js';
 import { countMissingFromSnapshot, describeChangelogEntry, diffSnapshots } from '../domain/changes.js';
@@ -27,6 +30,8 @@ export const defaultDeps = Object.freeze({
   getIssueChangelog,
   createConfluencePage,
   findPageInSpace,
+  linkBriefingToIssue,
+  getDevelopmentArtifacts,
   updateConfluencePage,
   getPreviousBriefing,
   getPublishedPage,
@@ -50,6 +55,45 @@ function changeCutoff({ since, sinceDays, previous, now }) {
   if (sinceDays) return new Date(now.getTime() - Math.max(1, Number(sinceDays)) * day);
   if (previous?.generatedAt) return new Date(previous.generatedAt);
   return new Date(now.getTime() - 14 * day);
+}
+/**
+ * Add each issue's engineering readiness (`development`) from the Teamwork Graph's development
+ * artifacts. One call per issue, CHANGELOG_CONCURRENCY at a time, while the time budget lasts.
+ * Never throws: failures and an all-empty answer are written to `limitations`.
+ * @param {object[]} issues Normalized issues (need `id`).
+ * @param {string|undefined} cloudId Site cloud id; without it nothing is read.
+ * @param {object} budget The run's time budget.
+ * @param {object} deps Needs getDevelopmentArtifacts.
+ * @param {string[]} limitations Evidence limits of this run (appended to).
+ * @returns {Promise<object[]>} The issues, each with `development` (a summary or null).
+ */
+async function readDevelopment(issues, cloudId, budget, deps, limitations) {
+  const read = deps.getDevelopmentArtifacts;
+  if (!cloudId || !read || !issues.length) return issues;
+  const withIds = issues.filter((issue) => /^\d+$/.test(String(issue.id || '')));
+  const summaries = new Map();
+  const failures = new Set();
+  let done = 0;
+  while (done < withIds.length) {
+    if (done > 0 && budget.expired()) {
+      limitations.push(`Development activity (pull requests, builds, deployments) was read for ${done} of ${withIds.length} issues before the ${budget.seconds}-second time budget was used.`);
+      break;
+    }
+    const batch = withIds.slice(done, done + CHANGELOG_CONCURRENCY);
+    done += batch.length;
+    const results = await Promise.all(batch.map((issue) => read(`ari:cloud:jira:${cloudId}:issue/${issue.id}`, { budget })));
+    batch.forEach((issue, index) => {
+      const result = results[index];
+      if (!result?.ok) failures.add(result?.error || 'unknown error');
+      summaries.set(issue.key, summarizeDevelopment(result?.data || []));
+    });
+  }
+  if (failures.size) {
+    limitations.push(`Teamwork Graph unavailable or incomplete: development activity: ${[...failures].join(' | ')}`);
+  } else if (done && ![...summaries.values()].some(Boolean)) {
+    limitations.push('No pull requests, builds or deployments were found in the Teamwork Graph for these issues. This can also mean no development tool is connected to Jira, or the graph scopes were not granted.');
+  }
+  return issues.map((issue) => (summaries.has(issue.key) ? { ...issue, development: summaries.get(issue.key) } : issue));
 }
 /**
  * Gather Jira issues, Confluence pages, the previous briefing and recent changes for a milestone.
@@ -105,11 +149,15 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
     ));
   }
   const changelogChanges = changelogLists.flat().map(describeChangelogEntry);
+  // Step 3b: engineering readiness from the Teamwork Graph (pull requests, builds, deployments),
+  // one call per issue, a few at a time while the time budget lasts. Context only: it never
+  // changes a status (see development.js).
+  const developedIssues = await readDevelopment(issues, options.cloudId, budget, deps, limitations);
   // Step 4: compare with the saved snapshot (issues, approvals, page versions).
   const approvalTeams = options.approvalTeams || [...EXPECTED_APPROVERS];
   const approvals = evaluateApprovals(pages, approvalTeams);
-  const snapshotChanges = diffSnapshots(previousBriefing, { issues, approvals, pages });
-  const missing = countMissingFromSnapshot(previousBriefing, issues);
+  const snapshotChanges = diffSnapshots(previousBriefing, { issues: developedIssues, approvals, pages });
+  const missing = countMissingFromSnapshot(previousBriefing, developedIssues);
   if (missing) {
     limitations.push(`${missing} Jira item(s) from the previous briefing are not in this briefing: they were removed or unlinked, or you cannot see them.`);
   }
@@ -117,14 +165,14 @@ export async function collectEvidence(milestone, sinceDays, options = {}, deps =
   console.log('[briefing] Evidence collected', {
     milestone,
     milestoneId,
-    issueCount: issues.length,
+    issueCount: developedIssues.length,
     pageCount: pages.length,
     changeCount: changes.length
   });
   return {
     milestone,
     milestoneId,
-    issues,
+    issues: developedIssues,
     pages,
     approvals,
     approvalTeams,
@@ -206,6 +254,32 @@ function permissionError(message, cause) {
   error.status = cause?.status;
   return error;
 }
+/**
+ * After a publish, link the briefing page from the seed epic in Jira (one link per page, refreshed
+ * on every publish). Only for an epic seed. A failure is reported in the result and never undoes
+ * the publish: the page is already written.
+ * @param {object} seed The resolved seed.
+ * @param {{pageId: string, pageUrl: string|null, title: string}} page The published page.
+ * @param {object} deps Needs linkBriefingToIssue.
+ * @returns {Promise<{linked: boolean, issueKey?: string, reason?: string}>}
+ */
+async function linkFromEpic(seed, { pageId, pageUrl, title }, deps) {
+  if (seed?.type !== 'epic' || !seed.key) return { linked: false, reason: 'The milestone is not a Jira epic, so there is no issue to link from.' };
+  if (!deps.linkBriefingToIssue) return { linked: false, reason: 'Linking is not available.' };
+  // A v2 page link can be relative to the site ("/wiki/spaces/..."); Jira needs a full URL.
+  let url = pageUrl;
+  if (url && url.startsWith('/') && seed.url) url = `${new URL(seed.url).origin}${url}`;
+  try {
+    await deps.linkBriefingToIssue({ issueKey: seed.key, pageId, pageUrl: url, title });
+    return { linked: true, issueKey: seed.key };
+  } catch (error) {
+    console.warn('[briefing] Could not link the briefing from the epic', { issueKey: seed.key, status: error?.status });
+    const reason = error?.status === 401 || error?.status === 403
+      ? `You cannot add links to ${seed.key} in Jira, so the briefing was published but not linked from the epic.`
+      : `The briefing was published, but linking it from ${seed.key} failed: ${String(error?.message || error).slice(0, 200)}`;
+    return { linked: false, issueKey: seed.key, reason };
+  }
+}
 export async function publishBriefing({
   milestone,
   spaceKey,
@@ -277,7 +351,8 @@ export async function publishBriefing({
     pageUrl,
     pageVersion: page.version?.number ?? null
   });
-  console.log('[briefing] Publishing completed', { milestone, action, pageId: page.id, pageUrl });
+  const jiraLink = await linkFromEpic(result.seed, { pageId: page.id, pageUrl, title }, deps);
+  console.log('[briefing] Publishing completed', { milestone, action, pageId: page.id, pageUrl, jiraLinked: jiraLink.linked });
   return {
     published: true,
     mode,
@@ -286,6 +361,7 @@ export async function publishBriefing({
     pageId: page.id,
     pageUrl,
     pageVersion: page.version?.number ?? null,
+    jiraLink,
     briefing: result.briefing
   };
 }

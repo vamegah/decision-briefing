@@ -162,6 +162,9 @@ export function buildDecisionBriefing({
       url: issue.url,
       sourceType: 'Jira',
       key: issue.key,
+      // Engineering readiness from the Teamwork Graph: context only, never part of the status.
+      development: issue.development?.text || null,
+      developmentUrl: issue.development?.url || null,
       discovery: issue.discovery || null,
       sort: {
         group: 1,
