@@ -12,9 +12,9 @@ The app runs entirely on Atlassian's Forge platform. It reads your Jira, Conflue
 
 - **Read, as the signed-in user:** Jira issues of the milestone (summary, status, priority, assignee name, dates, labels, links and recent history), linked Confluence pages (title, labels, version, last editor and a short text excerpt), and goals and pages linked through the Teamwork Graph.
 - **Written, only when you ask to publish:** one Confluence briefing page per milestone, in the space you name.
-- **Stored in Forge storage:** snapshots of each published briefing, used to say what changed next time. They contain issue keys, summaries, statuses, priorities, assignee display names and due dates, approval states and page titles and versions.
+- **Stored in Forge storage:** snapshots of each published briefing, used to say what changed next time. They contain issue keys, summaries, statuses, priorities, the assignee's Atlassian account id and due dates, approval states and page titles and versions.
 
-The assignee display names are personal data. The app collects no email addresses, and no other profile data.
+The app stores Atlassian account ids only: no names, email addresses or other profile data. Names are read from Jira when a briefing is made and shown only to that user.
 
 Rovo and MCP conversations are handled by Atlassian Rovo and your MCP client under their own terms. The app receives only the values passed to its actions.
 

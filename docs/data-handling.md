@@ -24,10 +24,10 @@ Page bodies are never kept in full: only the excerpt, used during the request.
 
 | Data | Where | Contents | Kept |
 | --- | --- | --- | --- |
-| Briefing snapshots | Forge key-value storage (app storage), keys `briefing:<milestone id>:<time>` | Milestone id and text, time, overall status and counts, the briefing page id and URL; per issue: key, summary, status, priority, **assignee display name**, due date, updated time; per approval: team, state, labels, page id and version; per page: id, title, version, labels | The newest 10 per milestone; each expires **365 days** after it is written (a storage TTL; reads also ignore older ones) |
+| Briefing snapshots | Forge key-value storage (app storage), keys `briefing:<milestone id>:<time>` | Milestone id and text, time, overall status and counts, the briefing page id and URL; per issue: key, summary, status, priority, **assignee account id** (never the name), due date, updated time; per approval: team, state, labels, page id and version; per page: id, title, version, labels | The newest 10 per milestone; each expires **365 days** after it is written (a storage TTL; reads also ignore older ones) |
 | Logs | Forge logs | Action name, milestone text, Confluence space key, briefing page id and URL, counts of issues, pages and changes, error messages (which can include the text of a Jira or Confluence error) | Forge's log retention |
 
-Personal data: the assignee display names in the snapshots, and the account-related text that can appear in logged error messages. Snapshots are app storage shared by all users of the installation; the app only compares a user's own evidence against them and never returns their contents to another user (see the README security notes).
+Personal data: snapshots hold Atlassian account ids only, never names or email addresses; the next briefing reads the current assignee name from Jira as the user. Snapshots saved before 2026-12-10 can still hold assignee names until they expire. Logged error messages can contain account-related text. Snapshots are app storage shared by all users of the installation; the app only compares a user's own evidence against them and never returns their contents to another user (see the README security notes).
 
 ## Where the data lives
 
