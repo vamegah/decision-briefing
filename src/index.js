@@ -183,11 +183,17 @@ export async function recentChanges(payload) {
       const found = await collectEvidence(milestone, sinceDays, { seedKey: readSeedKey(payload), cloudId: readCloudId(payload), since });
       if (found.needsInput) return found;
       const { changes, previousBriefing } = found;
+      // Only when and where the previous briefing was published. The saved snapshot itself
+      // (issue summaries, page titles, approval states) was written from another user's view
+      // and may name items this user is not allowed to see, so it never goes to the agent.
+      const baseline = previousBriefing
+        ? { generatedAt: previousBriefing.generatedAt || null, pageUrl: previousBriefing.pageUrl || null }
+        : null;
       return {
         milestone,
         sinceDays: sinceDays || null,
         since: since || null,
-        previousBriefing,
+        previousBriefing: baseline,
         changes,
         count: changes.length,
         evidenceLimitations: found.evidenceLimitations

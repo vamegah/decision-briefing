@@ -313,5 +313,9 @@ test('generate-briefing creates the page once, then updates the same page and co
     // The comparison now has a baseline: the first briefing.
     const changes = await recentChanges({ milestone: 'anything', seedKey: 'MKT-1' });
     assert.ok(changes.previousBriefing, 'the first briefing is the baseline');
+    // Only when and where it was published goes to the agent, never the saved snapshot,
+    // which holds page titles and issue summaries from the publisher's view.
+    assert.deepEqual(Object.keys(changes.previousBriefing).sort(), ['generatedAt', 'pageUrl']);
+    assert.doesNotMatch(JSON.stringify(changes), /Finance Approval: Campaign Budget|issueSnapshot/);
   });
 });

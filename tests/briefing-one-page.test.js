@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDecisionBriefing } from '../src/domain/decision-engine.js';
 import { renderBriefingHtml } from '../src/domain/render.js';
-import { describeChangelogEntry, diffSnapshots } from '../src/domain/changes.js';
+import { countMissingFromSnapshot, describeChangelogEntry, diffSnapshots } from '../src/domain/changes.js';
 import { publishBriefing, briefingTitle } from '../src/services/briefing.js';
 import { MAX_ITEMS_PER_SECTION, MAX_PAGE_CHARS } from '../src/config.js';
 import { NOW, epic40Issues, epic40Pages } from './fixtures/epic-40.js';
@@ -117,4 +117,28 @@ test('an ambiguous seed publishes nothing', async () => {
   assert.equal(result.published, false);
   assert.equal(result.needsInput, 'seed');
   assert.equal(log.created.length + log.updated.length, 0);
+});
+
+test('a briefing for a user who sees less never names what only the publisher could see', () => {
+  // The saved snapshot was written from a user who could see MKT-9 and the rejected Legal page.
+  const previous = {
+    generatedAt: '2026-11-20T00:00:00.000Z',
+    issueSnapshot: [{ key: 'MKT-1', status: 'To Do' }, { key: 'MKT-9', summary: 'Secret item', status: 'To Do' }],
+    approvals: [{ team: 'legal', state: 'rejected', pageId: '503' }, { team: 'finance', state: 'pending', pageId: '502' }],
+    pages: [{ id: '502', version: 1 }, { id: '503', title: 'Legal Review: Promo Terms', version: 1 }]
+  };
+  // This user sees MKT-1 and page 502 only; Legal now reads "approved" from another page.
+  const issues = [{ key: 'MKT-1', status: 'To Do' }];
+  const pages = [{ id: '502', version: 1 }, { id: '501', version: 1 }];
+  const approvals = [{ team: 'legal', state: 'approved' }, { team: 'finance', state: 'approved' }];
+  const changes = diffSnapshots(previous, { issues, approvals, pages });
+  const text = JSON.stringify(changes);
+  assert.doesNotMatch(text, /MKT-9|Secret item/, 'no key of an item the user cannot see');
+  assert.doesNotMatch(text, /rejected/, 'no state read from a page the user cannot see');
+  assert.doesNotMatch(text, /Promo Terms|503/);
+  // A change whose old evidence the user can see is still reported.
+  assert.match(text, /finance approval changed from pending to approved/);
+  // Only the count of missing items is available, for the evidence limits.
+  assert.equal(countMissingFromSnapshot(previous, issues), 1);
+  assert.equal(countMissingFromSnapshot(null, issues), 0);
 });
