@@ -5,12 +5,20 @@
   "type": "module",
   "description": "Atlassian Forge Rovo agent for evidence-based milestone decision briefings",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test --test-isolation=none",
+    "test:isolated": "node --test",
+    "test:coverage": "node --test --test-isolation=none --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=90 --test-coverage-branches=75 --test-coverage-functions=80",
     "test:watch": "node --test --watch",
-    "lint": "forge lint"
+    "lint": "eslint .",
+    "lint:forge": "forge lint"
   },
   "dependencies": {
     "@forge/api": "^8.6.0",
     "@forge/kvs": "^2.1.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0"
   }
 }
