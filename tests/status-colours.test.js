@@ -12,27 +12,15 @@ const issue = (key, extra = {}) => ({ key, summary: `Task ${key}`, status: 'In P
 function briefing(issues = [], pages = []) {
   return buildDecisionBriefing({ milestone: 'Q1', issues, pages, generatedAt: new Date('2026-12-10T12:00:00Z') });
 }
-/** The storage-format panel macro of one section (from its title to the end of the macro). */
-function panelOf(html, title) {
-  const start = html.indexOf(`<ac:structured-macro ac:name="panel"><ac:parameter ac:name="title">${title}`);
-  assert.ok(start >= 0, title);
-  return html.slice(start, html.indexOf('<ac:rich-text-body>', start));
-}
-
-test('each section panel is tinted with its own fixed colours', () => {
+test('each section is a coloured Confluence panel (warning red, note yellow, tip green) with a coloured heading', () => {
   const html = renderBriefingHtml(briefing());
-  const expected = {
-    'RED — DECISION NEEDED': ['#c53030', '#c53030', '#ffffff', '#fff5f5'],
-    'AMBER — WATCH': ['#b7791f', '#f6ad55', '#1a202c', '#fffaf0'],
-    'GREEN — READY': ['#16803c', '#16803c', '#ffffff', '#f0fff4']
-  };
-  for (const [title, [border, titleBg, titleText, background]] of Object.entries(expected)) {
-    const panel = panelOf(html, title);
-    assert.match(panel, new RegExp(`borderColor">${border}<`));
-    assert.match(panel, new RegExp(`titleBGColor">${titleBg}<`));
-    assert.match(panel, new RegExp(`titleColor">${titleText}<`));
-    assert.match(panel, new RegExp(`bgColor">${background}<`));
+  const expected = { 'RED — DECISION NEEDED': ['warning', '#ae2e24'], 'AMBER — WATCH': ['note', '#a54800'], 'GREEN — READY': ['tip', '#216e4e'] };
+  for (const [title, [macro, colour]] of Object.entries(expected)) {
+    assert.ok(html.includes(`<ac:structured-macro ac:name="${macro}"><ac:parameter ac:name="title">${title}</ac:parameter><ac:rich-text-body>`), title);
+    assert.ok(html.includes(`<h2><span style="color: ${colour};">${title}</span>`), `${title} heading`);
   }
+  // The generic panel macro, whose colours the Cloud editor dropped, is not used any more.
+  assert.equal(html.includes('ac:name="panel"'), false);
 });
 
 test('every item starts with a status label in its section colour', () => {
