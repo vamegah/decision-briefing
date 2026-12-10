@@ -1,7 +1,8 @@
 import { AT_RISK_DUE_DAYS, EXPECTED_APPROVERS, STALE_DAYS, MAX_ITEMS_PER_SECTION, MAX_OVERFLOW_ITEMS } from '../config.js';
 import { pageVersionUrl } from './confluence-links.js';
 import { evaluateApprovals } from './approvals.js';
-import { teamList } from './approval-teams.js';
+import { teamList, teamName } from './approval-teams.js';
+import { looksLikeInstruction } from './untrusted.js';
 const DAY_MS = 86400000;
 /**
  * Tell whether an issue is finished.
@@ -200,6 +201,20 @@ export function buildDecisionBriefing({
   const ranked = {};
   for (const [name, key] of [['red', 'RED'], ['amber', 'AMBER'], ['green', 'GREEN']]) {
     ranked[name] = buckets[key].sort(compareItems);
+  }
+  // Source text that looks like an instruction to an AI: the page keeps the real text for
+  // people and marks the item; the agent gets it hidden (see untrusted.js).
+  const flagged = [];
+  for (const items of Object.values(ranked)) {
+    for (const item of items) {
+      if ([item.title, item.reason, item.changed].some(looksLikeInstruction)) {
+        item.flagged = true;
+        flagged.push(item.key?.startsWith('approval:') ? `${teamName(item.key.slice(9))} approval` : item.key);
+      }
+    }
+  }
+  if (flagged.length) {
+    limitations.push(`${flagged.length} item(s) contain text that looks like instructions to an AI (${flagged.slice(0, 10).join(', ')}${flagged.length > 10 ? ', ...' : ''}). The app treated it as data and did not act on it; read those sources with care.`);
   }
   // Numbered citations: red first, then amber, then green; visible items before overflow items.
   const citations = [];

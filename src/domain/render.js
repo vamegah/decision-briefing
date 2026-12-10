@@ -104,7 +104,7 @@ function renderOwner(item) {
 function renderItem(item) {
   const link = safeUrl(item.url);
   const source = link ? `<a href="${escapeHtml(link)}">${escapeHtml(item.sourceType)} source</a>` : `${escapeHtml(item.sourceType)} (no link available)`;
-  return `<li><strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/><em>Owner:</em> ${renderOwner(item)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
+  return `<li><strong>${mark(item.citation)} ${escapeHtml(clip(item.title))}</strong><br/>${escapeHtml(item.risk || item.reason)}<br/><em>What changed:</em> ${escapeHtml(item.changed)}<br/>${item.flagged ? '<em>Warning:</em> this source contains text that looks like instructions to an AI. The app treated it as data and did not act on it.<br/>' : ''}<em>Owner:</em> ${renderOwner(item)}${item.dueDate ? ` | <em>Due:</em> ${escapeHtml(item.dueDate)}` : ''} | ${source}</li>`;
 }
 /**
  * Render one section: heading, count lozenge, the visible items and the compact overflow.
