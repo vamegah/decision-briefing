@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import api from '@forge/api';
-import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, updateConfluencePage, getIssueChangelog } from '../src/services/atlassian.js';
+import { getRemoteLinks, getPage, getEpicChildren, normalizePage, searchConfluence, updateConfluencePage, createConfluencePage, getSpaceId, pageWebUrl, getIssueChangelog } from '../src/services/atlassian.js';
+import { readFileSync, readdirSync } from 'node:fs';
 import { EXCERPT_CHARS, JIRA_PAGE_SIZE, JIRA_PAGE_CAP } from '../src/config.js';
 import { routePath } from './helpers/forge-route.js';
 /** A fake fetch Response with the three members atlassian.js uses. */
@@ -101,10 +102,12 @@ test('updateConfluencePage writes version + 1 and retries once after a 409', asy
     }
     return reply(200, { id: '77', version: { number: versionNow } });
   };
-  await withFakeApi({ confluence }, async () => {
+  await withFakeApi({ confluence }, async (calls) => {
     const page = await updateConfluencePage({ pageId: '77', title: 'Decision Briefing: Q1', html: '<p>x</p>' });
     assert.equal(page.version.number, 7);
     assert.equal(puts, 2);
+    // Every read and write goes to the v2 pages API.
+    assert.ok(calls.every((call) => call.path === '/wiki/api/v2/pages/77'), calls.map((call) => call.path).join(', '));
   });
 });
 test('updateConfluencePage reports a missing page with status 404', async () => {
@@ -140,13 +143,18 @@ test('remote links (smart links) are read with url and title, and entries withou
   });
 });
 
-test('a Confluence page read returns labels, version and editor; a 404 or 403 returns null', async () => {
-  const page = { id: '501', title: 'Copy', metadata: { labels: { results: [{ name: 'legal-approved' }, { name: 'finance-pending' }] } }, version: { number: 3, by: { displayName: 'Dana' }, when: '2026-11-29T10:00:00Z' }, body: { storage: { value: '<p>ok</p>' } } };
-  await withFakeApi({ confluence: () => reply(200, page) }, async () => {
+test('a Confluence page read uses the v2 API and returns labels, version and time; a 404 or 403 returns null', async () => {
+  // The v2 shape (GET /wiki/api/v2/pages/{id}?body-format=storage&include-labels=true&include-version=true).
+  const page = { id: '501', title: 'Copy', labels: { results: [{ name: 'legal-approved' }, { name: 'finance-pending' }] }, version: { number: 3, createdAt: '2026-11-29T10:00:00Z', authorId: 'abc' }, body: { storage: { value: '<p>ok</p>' } }, _links: { base: 'https://s.atlassian.net/wiki', webui: '/spaces/M/pages/501' } };
+  await withFakeApi({ confluence: () => reply(200, page) }, async (calls) => {
     const result = await getPage('501');
     assert.deepEqual(result.labels, ['legal-approved', 'finance-pending']);
     assert.equal(result.version, 3);
-    assert.equal(result.lastEditor, 'Dana');
+    assert.equal(result.changedAt, '2026-11-29T10:00:00Z');
+    // v2 gives only an account id, so no editor name is invented.
+    assert.equal(result.lastEditor, null);
+    assert.equal(result.url, 'https://s.atlassian.net/wiki/spaces/M/pages/501');
+    assert.equal(calls[0].path, '/wiki/api/v2/pages/501?body-format=storage&include-labels=true&include-version=true');
   });
   for (const status of [404, 403]) {
     await withFakeApi({ confluence: () => reply(status, { message: 'no' }) }, async () => {
@@ -162,4 +170,55 @@ test('API errors carry the call name, the HTTP status and the response text', as
   await withFakeApi({ confluence: () => reply(400, { message: 'bad cql' }) }, async () => {
     await assert.rejects(searchConfluence('launch'), (error) => error.status === 400 && /Confluence text search failed \(400\)/.test(error.message));
   });
+});
+
+test('a page is created through the v2 API in the space looked up from its key', async () => {
+  const sent = [];
+  const confluence = (path, options) => {
+    sent.push({ path, method: options?.method || 'GET', body: options?.body ? JSON.parse(options.body) : null });
+    if (path.startsWith('/wiki/api/v2/spaces')) return reply(200, { results: [{ id: '360449', key: 'LD' }] });
+    return reply(200, { id: '900', title: 'T', version: { number: 1 }, _links: { webui: '/spaces/LD/pages/900/T' } });
+  };
+  await withFakeApi({ confluence }, async () => {
+    const page = await createConfluencePage({ spaceKey: 'LD', title: 'Decision Briefing: Q1', html: '<p>x</p>', parentPageId: 12 });
+    assert.equal(page.id, '900');
+  });
+  assert.equal(sent[0].path, '/wiki/api/v2/spaces?keys=LD&limit=1');
+  assert.deepEqual({ path: sent[1].path, method: sent[1].method }, { path: '/wiki/api/v2/pages', method: 'POST' });
+  assert.deepEqual(sent[1].body, { spaceId: '360449', status: 'current', title: 'Decision Briefing: Q1', body: { representation: 'storage', value: '<p>x</p>' }, parentId: '12' });
+});
+
+test('an unknown space key fails with a readable 404 and creates nothing', async () => {
+  const sent = [];
+  const confluence = (path, options) => { sent.push(options?.method || 'GET'); return reply(200, { results: [] }); };
+  await withFakeApi({ confluence }, async () => {
+    await assert.rejects(getSpaceId('NOPE'), (error) => error.status === 404 && /Confluence space "NOPE" was not found/.test(error.message));
+    await assert.rejects(createConfluencePage({ spaceKey: 'NOPE', title: 't', html: 'h' }), /was not found/);
+  });
+  assert.ok(sent.every((method) => method === 'GET'), 'no POST was sent');
+});
+
+test('page links: base + webui when Confluence sends a base, otherwise a same-site /wiki path', () => {
+  assert.equal(pageWebUrl({ _links: { base: 'https://s.atlassian.net/wiki/', webui: '/spaces/LD/pages/9' } }), 'https://s.atlassian.net/wiki/spaces/LD/pages/9');
+  assert.equal(pageWebUrl({ _links: { webui: '/spaces/LD/pages/9' } }), '/wiki/spaces/LD/pages/9');
+  assert.equal(pageWebUrl({ _links: { webui: '/wiki/spaces/LD/pages/9' } }), '/wiki/spaces/LD/pages/9');
+  // A base that is not https, or a webui that is not a path, is not trusted.
+  assert.equal(pageWebUrl({ _links: { base: 'javascript:alert(1)', webui: '/x' } }), '/wiki/x');
+  assert.equal(pageWebUrl({ _links: { webui: 'https://evil.example/x' } }), null);
+  assert.equal(pageWebUrl({}), null);
+});
+
+test('no code calls the removed Confluence v1 content endpoints (only CQL search stays on v1)', () => {
+  // Atlassian answers 410 "This deprecated endpoint has been removed" to app tokens on
+  // /wiki/rest/api/content/{id} and POST /wiki/rest/api/content. Seen live on 2026-12-10.
+  const dir = new URL('../src/', import.meta.url);
+  const files = readdirSync(dir, { recursive: true }).filter((name) => String(name).endsWith('.js'));
+  for (const name of files) {
+    const code = readFileSync(new URL(String(name).replace(/\\/g, '/'), dir), 'utf8')
+      .split('\n').filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line)).join('\n');
+    const uses = code.match(/\/wiki\/rest\/api\/content[^`'"\s]*/g) || [];
+    for (const use of uses) {
+      assert.ok(use.startsWith('/wiki/rest/api/content/search'), `${name} calls a removed v1 endpoint: ${use}`);
+    }
+  }
 });

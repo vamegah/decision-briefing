@@ -162,7 +162,9 @@ permissions:
     - read:confluence-content.all
     - read:confluence-space.summary
     - search:confluence
-    - write:confluence-content
+    - read:page:confluence
+    - write:page:confluence
+    - read:space:confluence
     - storage:app
     - read:graph:issue:jira
     - read:graph:page:confluence

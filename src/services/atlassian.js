@@ -256,18 +256,54 @@ export function normalizePage(page) {
   };
 }
 /**
+ * Turn a Confluence v2 page (GET /wiki/api/v2/pages/{id}) into the v1 search-result shape
+ * that normalizePage reads, so every page goes through one normalizer.
+ * v2 gives the editor only as an account id, not a name, so lastEditor stays empty for
+ * pages read this way (pages found by CQL search still carry the name).
+ * @param {object} page Raw v2 page.
+ * @returns {object} v1-shaped page.
+ */
+export function fromV2Page(page) {
+  return {
+    id: page.id,
+    title: page.title,
+    version: { number: page.version?.number ?? null, when: page.version?.createdAt || null, by: null },
+    metadata: { labels: { results: page.labels?.results || [] } },
+    body: { storage: { value: page.body?.storage?.value || '' } },
+    _links: { base: page._links?.base, webui: page._links?.webui }
+  };
+}
+
+/**
+ * The browser URL of a page returned by Confluence v2. v2 links are relative to /wiki
+ * ("/spaces/LD/pages/123/Title"); `_links.base` ("https://site.atlassian.net/wiki") is
+ * added when Confluence sends it, otherwise the link is returned as a same-site /wiki path.
+ * @param {{_links?: {base?: string, webui?: string}}} page Raw page.
+ * @returns {string|null}
+ */
+export function pageWebUrl(page) {
+  const webui = page?._links?.webui;
+  if (typeof webui !== 'string' || !webui.startsWith('/')) return null;
+  const base = page._links.base;
+  if (typeof base === 'string' && /^https:\/\//.test(base)) return `${base.replace(/\/+$/, '')}${webui}`;
+  return webui.startsWith('/wiki/') ? webui : `/wiki${webui}`;
+}
+
+/**
  * Read one Confluence page by id, with labels, version and a bounded excerpt.
+ * Uses the v2 API: Atlassian removed GET /wiki/rest/api/content/{id} for app tokens
+ * (it answers 410 "This deprecated endpoint has been removed").
  * @param {string} pageId Numeric page id.
  * @returns {Promise<object|null>} Normalized page, or null when it is not found or not visible.
  */
 export async function getPage(pageId) {
   if (!/^\d+$/.test(String(pageId))) return null;
   const response = await api.asUser().requestConfluence(
-    route`/wiki/rest/api/content/${String(pageId)}?expand=${PAGE_EXPAND}`,
+    route`/wiki/api/v2/pages/${String(pageId)}?body-format=storage&include-labels=true&include-version=true`,
     { headers: { Accept: 'application/json' } }
   );
   if (response.status === 404 || response.status === 403) return null;
-  return normalizePage(await readJson(response, `Confluence page ${pageId}`));
+  return normalizePage(fromV2Page(await readJson(response, `Confluence page ${pageId}`)));
 }
 /**
  * Find current Confluence pages whose TITLE matches a phrase (used to pick a seed page).
@@ -388,30 +424,54 @@ export async function getIssueChangelog(key, { since } = {}) {
   }));
 }
 /**
- * Create a Confluence page in storage format.
+ * Look up a space's numeric id from its key. Confluence v2 creates pages by space id.
+ * @param {string} spaceKey Space key, for example "LD".
+ * @returns {Promise<string>} The space id.
+ * @throws {Error} With status 404 when the space does not exist or the user cannot see it.
+ */
+export async function getSpaceId(spaceKey) {
+  const key = String(spaceKey || '').trim();
+  const data = await readJson(
+    await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?keys=${key}&limit=1`, { headers: { Accept: 'application/json' } }),
+    `Confluence space ${key}`
+  );
+  const id = data?.results?.[0]?.id;
+  if (!id) {
+    const error = new Error(`Confluence space "${key}" was not found, or you do not have permission to see it.`);
+    error.status = 404;
+    throw error;
+  }
+  return String(id);
+}
+
+/**
+ * Create a published Confluence page in storage format (POST /wiki/api/v2/pages).
+ * The v1 endpoint (POST /wiki/rest/api/content) answers 410 for app tokens.
  * @param {{spaceKey: string, title: string, html: string, parentPageId?: string}} args Page details.
- * @returns {Promise<object>} The created page as returned by Confluence.
+ * @returns {Promise<object>} The created page as returned by Confluence (v2 shape).
  */
 export async function createConfluencePage({ spaceKey, title, html, parentPageId }) {
   const body = {
-    type: 'page',
+    spaceId: await getSpaceId(spaceKey),
+    status: 'current',
     title,
-    space: { key: spaceKey },
-    body: { storage: { value: html, representation: 'storage' } }
+    body: { representation: 'storage', value: html }
   };
-  if (parentPageId) body.ancestors = [{ id: String(parentPageId) }];
-  const response = await api.asUser().requestConfluence(route`/wiki/rest/api/content`, {
+  if (parentPageId) body.parentId = String(parentPageId);
+  const response = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
   return readJson(response, 'Confluence page creation');
 }
+
 /**
  * Update an existing Confluence page in place (same page id, new version).
  *
  * Confluence requires the new body to carry `version.number` = current version + 1
- * (PUT /wiki/rest/api/content/{id}). If someone edits the page between our read and our write,
+ * (PUT /wiki/api/v2/pages/{id}; the v1 endpoint answers 410 for app tokens). If someone
+ * edits the page between our read and our write,
  * Confluence answers HTTP 409 (conflict). We then read the version again and retry
  * PAGE_UPDATE_RETRIES time(s).
  *
@@ -424,19 +484,19 @@ export async function updateConfluencePage({ pageId, title, html }) {
   for (let attempt = 0; ; attempt += 1) {
     // 1. Read the current version number.
     const current = await readJson(
-      await api.asUser().requestConfluence(route`/wiki/rest/api/content/${id}?expand=version`, { headers: { Accept: 'application/json' } }),
+      await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}`, { headers: { Accept: 'application/json' } }),
       `Confluence page ${id}`
     );
     // 2. Write the new body with version + 1.
-    const response = await api.asUser().requestConfluence(route`/wiki/rest/api/content/${id}`, {
+    const response = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}`, {
       method: 'PUT',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id,
-        type: 'page',
+        status: 'current',
         title,
         version: { number: (current.version?.number || 0) + 1 },
-        body: { storage: { value: html, representation: 'storage' } }
+        body: { representation: 'storage', value: html }
       })
     });
     if (response.status === 409 && attempt < PAGE_UPDATE_RETRIES) continue;

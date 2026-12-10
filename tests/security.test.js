@@ -44,6 +44,7 @@ test('Jira and Confluence reads and the page create/update use asUser and never 
     requestConfluence: async (url, options) => {
       const path = routePath(url);
       used.push(`confluence ${options?.method || 'GET'} ${path}`);
+      if (path.startsWith('/wiki/api/v2/spaces')) return reply(200, { results: [{ id: '42', key: 'MKT' }] });
       return reply(200, { id: '5', version: { number: 1 }, results: [] });
     }
   });
@@ -139,8 +140,10 @@ test('manifest scopes are the minimal list, with no unused Teamwork Graph projec
     'read:graph:issue:jira',
     'read:graph:page:confluence',
     'read:jira-work',
+    'read:page:confluence',
+    'read:space:confluence',
     'search:confluence',
     'storage:app',
-    'write:confluence-content'
+    'write:page:confluence'
   ]);
 });
