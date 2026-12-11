@@ -149,6 +149,20 @@ function renderSection(heading, status, section, withOverflow) {
   return `<h2><span style="color: ${HEADING_COLOUR[status]};">${escapeHtml(heading)}</span> ${lozenge(status, String(section.total))}</h2>${panel(heading, status, rows + more)}`;
 }
 /**
+ * Render the agenda for the launch meeting: one numbered point per decision with what to ask,
+ * the cited item and its owner. Empty when nothing needs a decision.
+ * @param {{items: object[], more: number, changesToReview: number}|undefined} agenda From the briefing.
+ * @returns {string}
+ */
+function renderAgenda(agenda) {
+  if (!agenda) return '';
+  const points = agenda.items.map((item) => `<li><strong>${escapeHtml(item.ask)}:</strong> ${escapeHtml(clip(item.topic))} ${mark(item.citation)} (owner: ${renderOwner(item)})</li>`);
+  if (agenda.more) points.push(`<li>${agenda.more} more item(s) in the Red and Amber sections below.</li>`);
+  if (agenda.changesToReview) points.push(`<li><strong>Review:</strong> ${agenda.changesToReview} change(s) since the last briefing (see "Changed since last briefing").</li>`);
+  const body = points.length ? `<ol>${points.join('')}</ol>` : '<p>Nothing needs a decision: no Red or at-risk items were found.</p>';
+  return `<h2>Agenda for the launch meeting</h2>${body}`;
+}
+/**
  * Render the "Changed since last briefing" section.
  * @param {object} changedSince The changedSince part of the briefing.
  * @returns {string}
@@ -203,6 +217,7 @@ function build(briefing, { overflow, maxSources }) {
     `<h1>Decision Briefing: ${escapeHtml(briefing.milestone)}</h1>`,
     `<p>${lozenge(briefing.overall)} <strong>Generated:</strong> ${escapeHtml(briefing.generatedAt)}</p>`,
     `<ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Executive summary</ac:parameter><ac:rich-text-body><p><strong>${escapeHtml(summary.verdict)}</strong></p>${decisions}</ac:rich-text-body></ac:structured-macro>`,
+    renderAgenda(briefing.agenda),
     goals,
     renderChanged(briefing.changedSince),
     renderSection('RED — DECISION NEEDED', 'RED', briefing.sections.red, overflow),

@@ -54,9 +54,19 @@ test('every action points at a declared function, and every function handler is 
     assert.equal(file, 'index', `${fn.key} handler must live in src/index.js`);
     assert.equal(typeof handlers[exportName], 'function', `${fn.handler} is not exported`);
   }
-  // No function is declared without an action using it.
-  const used = new Set(actions.map((action) => action.function));
-  for (const fn of functions) assert.ok(used.has(fn.key), `function ${fn.key} is not used by any action`);
+  // No function is declared without an action, or a UI module's resolver, using it.
+  const resolvers = (manifest.modules['jira:issueContext'] || []).map((module) => module.resolver?.function);
+  const used = new Set([...actions.map((action) => action.function), ...resolvers]);
+  for (const fn of functions) assert.ok(used.has(fn.key), `function ${fn.key} is not used by any action or UI module`);
+});
+
+test('the epic card is a UI Kit issue context shown on epics only, with its resolver and resource declared', () => {
+  const [card] = manifest.modules['jira:issueContext'];
+  assert.equal(card.render, 'native');
+  assert.deepEqual(card.displayConditions, { issueType: 'Epic' });
+  assert.equal(functions.find((fn) => fn.key === card.resolver.function)?.handler, 'index.epicCard');
+  const resource = manifest.resources.find((entry) => entry.key === card.resource);
+  assert.equal(resource.path, 'src/frontend/epic-card.jsx');
 });
 
 test('read-only tools are GET and only generate-briefing writes', () => {

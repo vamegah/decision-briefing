@@ -46,6 +46,17 @@ modules:
         - recent-changes
         - generate-briefing
 
+  jira:issueContext:
+    - key: decision-briefing-card
+      resource: epic-card
+      resolver:
+        function: epicCard
+      render: native
+      title: Decision briefing
+      label: Decision briefing
+      displayConditions:
+        issueType: Epic
+
   action:
     - key: find-linked-work
       name: Find linked work
@@ -163,6 +174,8 @@ modules:
       handler: index.recentChanges
     - key: generateBriefing
       handler: index.generateBriefing
+    - key: epicCard
+      handler: index.epicCard
 
 permissions:
   scopes:
@@ -185,3 +198,5 @@ permissions:
 resources:
   - key: agent-prompts
     path: resources/agent
+  - key: epic-card
+    path: src/frontend/epic-card.jsx
