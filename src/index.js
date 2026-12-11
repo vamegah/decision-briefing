@@ -259,3 +259,5 @@ export async function generateBriefing(payload) {
     }
   );
 }
+// The resolver of the "Decision briefing" card on Jira epics (jira:issueContext).
+export { epicCard } from './epic-card.js';

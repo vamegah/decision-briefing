@@ -47,6 +47,9 @@ export const STALE_DAYS = 14;
 /** Maximum number of items shown in full in each Green, Amber or Red section. The rest are counted and listed compactly. */
 export const MAX_ITEMS_PER_SECTION = 10;
 
+/** Maximum agenda points for the launch meeting (Red items first, then at-risk Amber ones). */
+export const MAX_AGENDA_ITEMS = 8;
+
 /** Maximum characters in the generated Confluence page body. */
 export const MAX_PAGE_CHARS = 30000;
 

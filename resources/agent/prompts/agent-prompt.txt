@@ -13,6 +13,7 @@ Present the briefing object from the tool result (Check blockers "briefing", or 
 2. summary.verdict, then summary.topDecisions (at most three, each with its owner and citation number).
    If goals is not empty, list each linked goal by name with its citation number, as "Linked goals (from the Teamwork Graph)". Goals are context and have no status.
 3. "Changed since last briefing": changedSince.summary and its items.
+   If the user asks for a meeting agenda (or what to discuss), present agenda.items in order: ask, topic, owner and citation number, then agenda.more and agenda.changesToReview if they are not 0.
 4. Three sections in this order: 🔴 RED — DECISION NEEDED, 🟠 AMBER — WATCH, 🟢 GREEN — READY. Start each section heading and each of its items with that section's marker (🔴 for every Red item, 🟠 for every Amber item, 🟢 for every Green item). Use the marker of the section the item is in, never another one. Also put the marker of summary.overall before it in step 1. Show each section's items in the given order. For each item give the title, the reason, what changed (or "No verified change found"), the development line if the item has one (context only, not a status), the owner, and its citation number [n] with the URL from the citations list. If a section has more items than shown, say how many more ("more"). If it has none, say "No verified items found".
 5. possibleMatches, if any, as "not counted, found by text search only".
 6. evidenceLimitations, stated plainly.

@@ -1,4 +1,4 @@
-import { AT_RISK_DUE_DAYS, EXPECTED_APPROVERS, STALE_DAYS, MAX_ITEMS_PER_SECTION, MAX_OVERFLOW_ITEMS } from '../config.js';
+import { AT_RISK_DUE_DAYS, EXPECTED_APPROVERS, STALE_DAYS, MAX_AGENDA_ITEMS, MAX_ITEMS_PER_SECTION, MAX_OVERFLOW_ITEMS } from '../config.js';
 import { pageVersionUrl } from './confluence-links.js';
 import { evaluateApprovals } from './approvals.js';
 import { teamList, teamName } from './approval-teams.js';
@@ -126,6 +126,20 @@ function buildVerdict(overall, counts) {
  * @param {object} input Evidence: milestone, milestoneId, issues, pages, goals, changes, previousBriefing, generatedAt, evidenceLimitations, possibleMatches, since.
  * @returns {object} The briefing.
  */
+/**
+ * What the meeting has to do about one item, in a few words.
+ * @param {object} item A ranked briefing item (Red, or at-risk Amber, or an Amber approval).
+ * @returns {string}
+ */
+function agendaAsk(item) {
+  const approvalState = item.approvalState || null;
+  if (approvalState === 'rejected') return 'Resolve the rejection';
+  if (approvalState === 'pending') return 'Get the decision';
+  if (approvalState === 'missing' || approvalState === 'hint') return 'Get an approval record';
+  if (item.sourceType === 'Confluence') return 'Review';
+  // Red issues carry no level; at-risk Amber issues carry level 'at-risk'.
+  return item.level === 'at-risk' ? 'Confirm it is on track' : 'Decide how to proceed';
+}
 export function buildDecisionBriefing({
   approvals = null,
   approvalTeams = EXPECTED_APPROVERS,
@@ -191,6 +205,7 @@ export function buildDecisionBriefing({
       url: approval.url,
       sourceType: approval.sourceType,
       key: `approval:${approval.team}`,
+      approvalState: approval.state,
       evidence: approval.evidence,
       discovery: null,
       sort: { group: 0, level: 0, distance: 0, priority: 0, updated: '' }
@@ -272,6 +287,16 @@ export function buildDecisionBriefing({
     owner: item.owner,
     citation: item.citation
   }));
+  // Agenda for the launch meeting: one point per decision, Red first, each with what to ask,
+  // the owner and the citation. Built from the ranked items only, so it adds no new claim.
+  const agendaItems = decisionPool.slice(0, MAX_AGENDA_ITEMS).map((item) => ({
+    ask: agendaAsk(item),
+    topic: item.title,
+    why: item.risk || item.reason,
+    owner: item.owner,
+    ownerAccountId: item.ownerAccountId || null,
+    citation: item.citation
+  }));
   // Changed since the last briefing, newest first, capped like the sections.
   const sortedChanges = [...changes].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   const changeItems = sortedChanges.slice(0, MAX_ITEMS_PER_SECTION).map((change) => ({
@@ -305,6 +330,12 @@ export function buildDecisionBriefing({
     generatedAt: generatedAt.toISOString(),
     overall,
     summary: { overall, verdict: buildVerdict(overall, counts), topDecisions },
+    agenda: {
+      items: agendaItems,
+      more: Math.max(0, decisionPool.length - agendaItems.length),
+      // A last point when there is something to go through since the previous briefing.
+      changesToReview: changes.length
+    },
     counts,
     sections,
     changedSince,
