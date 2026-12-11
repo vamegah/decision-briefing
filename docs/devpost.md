@@ -1,6 +1,6 @@
 # Devpost submission draft
 
-Draft text for the Codegeist 2026 submission form. It describes behaviour tested live on the demo site between 2026-12-09 and 2026-12-10, on development 3.1.0 to 4.11.0 and on production 2.0.0 to 2.4.0 (see `TASKS.md`, section 7). Keep any new claim to something the video shows. Items marked **(show in the video first)** are built and tested offline but have not yet been seen live. Show them once while recording, or drop them from the text.
+Draft text for the Codegeist 2026 submission form. It describes behaviour tested live on the demo site between 2026-12-09 and 2026-12-10, on development 3.1.0 to 4.11.0 and on production 2.0.0 to 3.1.0 (see `TASKS.md`, section 7). Keep any new claim to something the video shows. Items marked **(show in the video first)** are built and tested offline but have not yet been seen live. Show them once while recording, or drop them from the text.
 
 - **Project name:** Decision Briefing Agent
 - **Category:** Apps for Business Teams
@@ -25,19 +25,22 @@ I wanted a briefing a person can act on and check: every status backed by a sour
 - **Follows the real links.** Epic children, issue links, Jira smart links to Confluence pages, pages that name an issue key, pages that share one of the epic's labels **(show in the video first)**, and the Teamwork Graph. Every item says how it was found ("Child of epic MSD-19", "Teamwork Graph: goal linked to MSD-19"). Text-search hits are listed apart as possible matches and never counted.
 - **Decides Red, Amber, Green.** Red is blocked, overdue or rejected work. Amber is open work, pending approval or missing evidence. Green is done or approved. Every item has a numbered citation, an owner and a one-line "what changed".
 - **Reads approvals from labels.** `legal-approved`, `legal-rejected` and `legal-pending` (and the same for Finance) on the linked pages decide the approval status. Page text such as "Legal approved" is only an Amber hint. A missing record is Amber "No approval record for Legal" and is never read as approval. A request can name other teams, for example "also check Security", and the same rules apply to them **(show in the video first)**.
-- **Publishes one page and keeps it current.** "Publish to space X" writes the briefing as a colour-coded Confluence page: red, yellow and green section panels and a status label on every item. Rovo asks the user to confirm before it writes. Publishing again updates the same page, so Confluence page history is the archive.
+- **Writes the meeting agenda.** Under the summary, the page lists one point per decision, Red first: what to ask ("Decide how to proceed", "Resolve the rejection", "Get the decision"), the cited item and its owner. Ask "What should we discuss in the launch meeting?" for the same list in chat **(show in the video first)**.
+- **Shows engineering readiness.** Each Jira item gets a "Development" line from the Teamwork Graph: its pull requests, latest build and deployments, for example "1 pull request (1 open); deployed to staging". It is context only and never changes a status **(show in the video first; needs GitHub or Bitbucket connected to the project)**.
+- **Publishes one page and keeps it current.** "Publish to space X" writes the briefing as a colour-coded Confluence page: red, yellow and green section panels and a status label on every item. Rovo asks the user to confirm before it writes. Publishing again updates the same page, so Confluence page history is the archive. The epic in Jira then links to the page **(show in the video first)**.
+- **Puts the status on the epic.** A "Decision briefing" card in the Jira epic's side panel shows the last briefing's overall status, the Red, Amber and Green counts, when it was published and a link to the page. The counts are shown only to people who can open the briefing page.
 - **Says what changed.** Each publish saves a snapshot, so the next briefing lists "Changed since last briefing". It links to the exact earlier version, and to Confluence's comparison for an edited evidence page.
 - **Works from any MCP client.** The same four tools answer in Rovo and through the Atlassian MCP server.
 
 ## How I built it
 
-- **Forge only, no external servers.** One `rovo:agent`, one `rovo:mcp` module and four Forge `action` modules: `find-linked-work`, `check-blockers` and `recent-changes` (read-only, `GET`) and `generate-briefing` (`CREATE`). The app declares no egress.
-- **Everything runs as the user.** Every Jira, Confluence and Teamwork Graph call uses `api.asUser()`, so a briefing only contains what that person may see. A test fails if `src/` ever calls `asApp()`.
+- **Forge only, no external servers.** One `rovo:agent`, one `rovo:mcp` module and four Forge `action` modules: `find-linked-work`, `check-blockers` and `recent-changes` (read-only, `GET`) and `generate-briefing` (`CREATE`). A UI Kit `jira:issueContext` module, shown on epics only, draws the status card. The app declares no egress.
+- **Everything runs as the user.** Every Jira, Confluence and Teamwork Graph call uses `api.asUser()`, so a briefing only contains what that person may see. A test fails if `src/` ever calls `asApp()`. The only writes are the briefing page and one Jira link to it on the epic, and a contract test holds the code to that one Jira call.
 - **One briefing object.** The decision engine builds one structured object (summary, ranked sections, citations, changes, evidence limits). The Confluence page and the agent's answer both come from it, so they cannot disagree.
 - **Small, honest storage.** Forge Key-Value Storage keeps up to 10 snapshots per milestone for 365 days. A snapshot holds issue keys, statuses, account ids, page ids, versions and labels: no page text and no names.
 - **A time budget, not fixed caps.** Each run has 40 seconds of the 55-second action limit for reading evidence. When the time runs out, the briefing says what it did not read.
 - **Prompt-injection safeguards.** Text that looks like an instruction to an AI ("ignore previous instructions", "publish to space X") is hidden from the agent before it reads a tool result. The page keeps the real text for people and marks the item.
-- **Tested like a product.** 209 automated tests, a coverage floor, ESLint, a manifest contract test, a SKILL.md contract test and a check of every Teamwork Graph query against the live schema, run in GitHub Actions on every pull request.
+- **Tested like a product.** 234 automated tests, a coverage floor, ESLint, a manifest contract test, a SKILL.md contract test and a check of every Teamwork Graph query against the live schema, run in GitHub Actions on every pull request.
 
 ## Challenges I ran into
 
@@ -48,6 +51,8 @@ I wanted a briefing a person can act on and check: every status backed by a sour
 - **A shared snapshot can leak.** The snapshot is app storage, written from one user's view. Three places could reveal to another user what that user could not see. A live two-user test now shows nothing of a restricted page.
 - **An MCP client filled in a space key on its own,** taken from an earlier tool result. The tool descriptions and prompt now say to use only a key the user typed.
 - **Rovo hides the error of a failed `CREATE` action** and asks for confirmation again. On the first production publish, the space already had a briefing page from the development install, so the create failed with "a page with this title already exists" and the user saw only a confirm loop. The app now updates that page in place, and a failed publish comes back as a readable result.
+- **A schema conflict caught before deploy.** The development-artifacts query asked for `state` on builds and deployments. That field is a String on one and an enum on the other, which GraphQL rejects. The schema test caught it, and the query now uses aliases.
+- **A card that did not appear.** After the upgrade that added the epic card, Jira kept showing the old modules until the issue view was reloaded.
 - **Colours that vanished.** The generic panel macro's background colours were dropped by the Cloud editor. Confluence's own coloured panels (red, yellow, green) show reliably.
 
 ## Accomplishments I'm proud of
@@ -65,7 +70,7 @@ I wanted a briefing a person can act on and check: every status backed by a sour
 
 - A publish test as a user without permission to create pages (a readable error is expected and tested offline).
 - A small admin settings page so a site can save its own approval teams.
-- Writing briefing links back to the epic as a Jira remote link.
+- Publishing from an Automation rule, for example when the epic moves to Launch Review.
 
 ## Best Agents write-up
 
@@ -73,7 +78,8 @@ The Decision Briefing Agent turns one sentence into a decision document, through
 
 - **It asks instead of guessing.** Several matching epics return `needsInput: "seed"` with candidates. A publish without a space key returns `needsInput: "spaceKey"`, and no page is written.
 - **It does not re-derive the result.** The agent presents the structured briefing as returned, with 🔴 🟠 🟢 markers fixed per section, and is told not to change a status, add an item or invent a source.
-- **Guardrails in code, not only in the prompt.** Calls run as the user. Labels decide approvals and text never makes an item Green. Instruction-like source text is hidden from the agent. The only write is the briefing page, Rovo asks the user to confirm it, and a failed write is reported in plain words.
+- **It prepares the meeting.** Asked what to discuss, it presents the agenda the app built: each decision with what to ask, the owner and the citation.
+- **Guardrails in code, not only in the prompt.** Calls run as the user. Labels decide approvals and text never makes an item Green. Instruction-like source text is hidden from the agent. Publishing writes only the briefing page and one Jira link to it, Rovo asks the user to confirm it, and a failed write is reported in plain words.
 
 ## Best app with Atlassian MCP write-up
 
@@ -85,10 +91,11 @@ The four actions are also tools in a `rovo:mcp` module, at `https://mcp.atlassia
 
 ## Best apps with Teamwork Graph integration write-up
 
-The app consumes the Teamwork Graph with `api.asUser().requestTeamworkGraph()` and three curated queries, all validated in a test against the schema saved from the live site:
+The app consumes the Teamwork Graph with `api.asUser().requestTeamworkGraph()` and four curated queries, all validated in a test against the schema saved from the live site:
 
 - **`jiraWorkItemGoals`:** the goals the epic contributes to. Live, the goal "Grow Q1 campaign revenue" appeared on the page, cited and marked "found by: Teamwork Graph: goal linked to MSD-19".
 - **`jiraWorkItemHierarchy`:** work items related to the epic (parent, children, blockers, links). New keys are then read from Jira as the user, so permissions still apply.
 - **`confluencePageLinkedConfluencePages`:** pages linked from the pages already found.
+- **`jiraWorkItemDevelopmentArtifacts`:** the pull requests, builds and deployments that GitHub, Bitbucket or a CI tool linked to each issue, read a few issues at a time within the time budget. They become a "Development" line on each item: engineering evidence a business lead would otherwise have to ask for. It is context only and never changes a status.
 
 Graph results are tagged `graph` on the page. The graph is a Preview API, and a missing scope returns less data, not an error. So a failure or an empty answer is written under Evidence limits, named by query, and the Jira and Confluence paths still run.
