@@ -98,13 +98,18 @@ function compareItems(a, b) {
  * @returns {string} One sentence.
  */
 function buildVerdict(overall, counts) {
+  // Agree verbs and nouns with the count: "1 item is", "2 items are" (seen live: "1 are ready").
+  const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
+  const be = (n) => (n === 1 ? 'is' : 'are');
+  const need = (n) => (n === 1 ? 'needs' : 'need');
+  const { red, amber, green, amberAtRisk } = counts;
   if (overall === 'RED') {
-    return `Decision needed: ${counts.red} item(s) are blocked, overdue or rejected; ${counts.amber} more need watching and ${counts.green} are ready.`;
+    return `Decision needed: ${items(red)} ${be(red)} blocked, overdue or rejected; ${amber} more ${need(amber)} watching and ${green} ${be(green)} ready.`;
   }
   if (overall === 'AMBER') {
-    return `Watch: nothing is blocked, but ${counts.amber} item(s) are open or unconfirmed (${counts.amberAtRisk} at risk); ${counts.green} are ready.`;
+    return `Watch: nothing is blocked, but ${items(amber)} ${be(amber)} open or unconfirmed (${amberAtRisk} at risk); ${green} ${be(green)} ready.`;
   }
-  return `Ready: all ${counts.green} item(s) have evidence of completion or approval and no blocker was found.`;
+  return `Ready: ${green === 1 ? 'the 1 item has' : `all ${items(green)} have`} evidence of completion or approval and no blocker was found.`;
 }
 /**
  * Build the single structured briefing object. Pure function with no API calls.
