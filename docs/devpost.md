@@ -7,7 +7,7 @@ Draft text for the Codegeist 2026 submission form. It describes behaviour tested
 - **Bonus prizes entered:** Best Agents, Best app with Atlassian MCP, Best apps with Teamwork Graph integration
 - **Installation link:** the production link in the README judge quick start (Confluence and Jira)
 - **Repository:** https://github.com/vamegah/decision-briefing
-- **Demo video:** [public YouTube link]
+- **Demo video:** https://youtu.be/wnbW5I2fR6k
 
 ## Tagline (one line)
 
